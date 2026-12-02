@@ -233,15 +233,18 @@ function annotationRows(rows,filter){return rows.filter(n=>filter==='all'||(filt
 function annotationFilters(rows,filter){
  return `<div class="toolbar" role="group" aria-label="Filtrer les annotations">${[['open','À traiter'],['closed','Traitées'],['all','Toutes']].map(([value,label])=>`<button type="button" class="${value===filter?'':'secondary'}" data-note-filter="${value}" aria-pressed="${value===filter}">${label} (${annotationRows(rows,value).length})</button>`).join('')}</div>`;
 }
-function renderCabinet(){tab='folders';render();const c=cabinetById(selectedCabinet);if(!c)return;const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),docs=orderedDocuments(data.documents.filter(x=>x.cabinet_id===c.id)),container=$('#view');
+function renderCabinet(){tab='folders';render();const c=cabinetById(selectedCabinet);if(!c)return;const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),docs=orderedDocuments(data.documents.filter(x=>x.cabinet_id===c.id)),siblings=data.cabinets.filter(x=>x.affair_id===c.affair_id),container=$('#view');
  const nameOfStatus=s=>({published:'publié',archived:'archivé',draft:'brouillon',trashed:'corbeille'}[s]||s);
  container.innerHTML=`<div class="ew-breadcrumb"><button id="back">${ewIcon('home',17)}</button><span>${esc(cl?.name||'Client')}</span>${ewIcon('chevron',14)}<span>${esc(a?.year||'')}</span>${ewIcon('chevron',14)}<span>${esc(a?.name||'Affaire')}</span>${ewIcon('chevron',14)}<strong>${esc(c.name)}</strong></div>
  <div class="ew-cab-identity"><span class="ew-cab-avatar">${ewIcon('cabinet',44)}</span><span><h1>${esc(c.name)}</h1><p>Armoire électrique</p><small>Projet : ${esc(a?.name)} · Année : ${esc(a?.year)} · Client : ${esc(cl?.name)}</small><p>Référent · ${esc(data.profiles.find(p=>p.id===a?.referent_id&&p.active)?.full_name||'À affecter')}</p>${a&&isManager()?'<div class="toolbar"><button class="secondary" id="assignReferent">Affecter le référent</button><button class="secondary" id="cabinetOptions">Options</button></div>':''}</span></div>
+ <section class="card" aria-label="Armoires de cette affaire"><h2>Armoires de cette affaire (${siblings.length})</h2><div class="toolbar">${siblings.map(item=>`<button type="button" class="secondary" data-affair-cabinet="${esc(item.id)}" ${item.id===c.id?'disabled aria-current="true"':''}>${esc(item.name)}</button>`).join('')}</div>${a&&isCreator()?'<div class="toolbar"><button type="button" id="addAffairCabinet">+ Ajouter une armoire à cette affaire</button></div>':''}</section>
  <section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button id="wmf">${ewIcon('download',27)}<strong>Exporter l'étiquette WMF</strong></button><div class="ew-label-secondary"><button class="secondary" id="svg">QR SVG</button><button class="secondary" id="png">PNG</button></div></div></section>
  <section class="ew-section ew-doc-section"><div class="ew-section-header"><h2>${ewIcon('file',22)} Documents</h2>${hasPermission('upload')?'<button id="upload">+ Ajouter un document</button>':''}</div><div class="ew-doc-list" id="cDocs"></div></section>
  <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>!annotationTreated(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button><button id="seeReports">${ewIcon('message',21)}<span>Signalements</span><small>${data.reports.filter(r=>r.cabinet_id===c.id).length}</small>${ewIcon('chevron',18)}</button></section><div class="ew-qr-extra"><div id="labelQr"></div></div>`;
  makeQr($('#qr'),publicUrl(c),154);makeQr($('#labelQr'),publicUrl(c),112);$('#publicLink').href=publicUrl(c);
  $('#back').onclick=renderFolders;$('#svg').onclick=()=>exportSvgQr(c);$('#wmf').onclick=()=>exportWmf(c);$('#png').onclick=()=>exportPng(c);
+ if($('#addAffairCabinet'))$('#addAffairCabinet').onclick=()=>openAddCabinet(a);
+ $$('[data-affair-cabinet]',container).forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.affairCabinet;renderCabinet()});
  if($('#upload'))$('#upload').onclick=()=>openUpload(c);
  if($('#assignReferent'))$('#assignReferent').onclick=()=>assignReferent(a);
  if(a){
@@ -280,7 +283,24 @@ function assignReferent(affair){
   try{await update('affairs',{referent_id:$('#referentChoice',m).value},affair.id);await refresh();m.remove();renderCabinet()}catch(err){error(err)}finally{button.disabled=false}
  }
 }
-function openAddCabinet(a){const m=modal(`<h2>Ajouter une armoire à ${esc(a.name)}</h2><label>Nom de l'armoire ou du coffret</label><input id="extraName" placeholder="Ex. : TD3"><button id="saveExtra">Créer et générer le QR code</button>`);$('#saveExtra',m).onclick=async()=>{try{const n=$('#extraName',m).value.trim();if(!n)throw Error('Nom obligatoire');await add('cabinets',{affair_id:a.id,name:n});m.remove();await refresh();alertBox('Armoire et QR créés')}catch(e){error(e)}}}
+function openAddCabinet(a){
+ if(!isCreator()||!a||!data.affairs.some(item=>item.id===a.id))return;
+ const m=modal(`<h2>Ajouter une armoire</h2><p>Affaire : <strong>${esc(a.name)}</strong></p><p class="muted">Le client et le client final de cette affaire sont conservés. Un QR code sera créé pour cette armoire.</p><form id="addCabinetForm"><label for="extraName">Nom de l’armoire ou du coffret</label><input id="extraName" placeholder="Ex. : TGBT-02, Coffret pompes…" required maxlength="160"><button id="saveExtra" type="submit">Créer l’armoire</button><p class="error" id="addCabinetError" hidden></p></form>`);
+ let saving=false;
+ $('#addCabinetForm',m).onsubmit=async e=>{
+  e.preventDefault();if(saving)return;
+  const button=$('#saveExtra',m),message=$('#addCabinetError',m);message.hidden=true;
+  try{
+   const name=$('#extraName',m).value.trim();
+   if(!name)throw Error('Indique le nom de l’armoire.');
+   if(data.cabinets.some(item=>item.affair_id===a.id&&item.name.trim().toLocaleLowerCase('fr')===name.toLocaleLowerCase('fr')))throw Error('Une armoire porte déjà ce nom dans cette affaire.');
+   saving=true;button.disabled=true;
+   const created=await add('cabinets',{affair_id:a.id,name});
+   data.cabinets.push(created);selectedCabinet=created.id;
+   m.remove();renderCabinet();alertBox('Armoire ajoutée à l’affaire. Son QR code est prêt.');
+  }catch(err){message.textContent=err.message;message.hidden=false}finally{saving=false;button.disabled=false}
+ };
+}
 function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOCUMENTS</small><h1>Bibliothèque des schémas</h1><p>${data.documents.length} PDF enregistrés</p></div></div><div class="ew-doc-list">${orderedDocuments(data.documents).map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',28)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">${esc(cabinetName(d.cabinet_id))} · Rév. ${esc(String(d.revision||'').toUpperCase())}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${esc(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button></div></div></div>`).join('')||'<p class="ew-empty">Aucun document disponible.</p>'}</div>`;$$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf))}
 function isDrawing(annotation){return String(annotation?.content||'').startsWith('EW_DRAW_V1:')}
 async function openCorrections(id,page){const d=data.documents.find(x=>x.id===id);if(!d)return;try{await window.EW_OFFLINE.onlineEditor(d,undefined,{readOnly:true,initialPage:page})}catch(err){error(err)}}
