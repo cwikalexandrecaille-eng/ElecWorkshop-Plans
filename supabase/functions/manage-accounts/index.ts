@@ -50,7 +50,24 @@ Deno.serve(async (request) => {
     return reply(400, { error: "Vérifiez le nom, le profil et les droits sélectionnés." });
   }
 
-  const profile = { full_name: name, role, permissions };
+  const profile: Record<string, unknown> = { full_name: name, role, permissions };
+  if (Object.hasOwn(input, "allowed_affair_ids")) {
+    const selected = input.allowed_affair_ids;
+    if (selected !== null && (!Array.isArray(selected) || selected.length > 100 ||
+        selected.some((id) => typeof id !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) ||
+        new Set(selected).size !== selected.length)) {
+      return reply(400, { error: "Sélection de chantiers invalide." });
+    }
+    if (selected?.length) {
+      const affairs = await admin.from("affairs").select("id").in("id", selected).is("trashed_at", null);
+      if (affairs.error) return reply(503, { error: "Impossible de vérifier les chantiers." });
+      if (affairs.data?.length !== selected.length) return reply(400, { error: "Un chantier sélectionné est indisponible." });
+    }
+    profile.allowed_affair_ids = selected;
+  } else if (input.action === "create" && role === "terrain") {
+    // Older clients cannot accidentally create an unrestricted site account.
+    profile.allowed_affair_ids = [];
+  }
   if (input.action === "update") {
     if (typeof input.id !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(input.id) ||
         typeof input.active !== "boolean") return reply(400, { error: "Compte ou état invalide." });

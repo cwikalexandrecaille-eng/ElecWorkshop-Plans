@@ -72,6 +72,13 @@ function hasPermission(key,person=profile){
  if(person.role==='referent')return true;
  return accountDefaults[person.role]?.includes(key)||false;
 }
+function isLimited(person=profile){return !!person&&!isManager(person)&&Array.isArray(person.allowed_affair_ids)}
+function isSiteView(){return profile?.role==='terrain'&&isLimited()}
+function canAccessDocument(doc){
+ if(!isLimited())return true;
+ const affair=doc.affair_id||data.cabinets.find(c=>c.id===doc.cabinet_id)?.affair_id;
+ return affair?profile.allowed_affair_ids.includes(affair):(profile.offline_cabinet_ids||[]).includes(doc.cabinet_id);
+}
 function isCreator(){return hasPermission('folders')}
 function canManageAccounts(){return profile?.active&&profile.role==='admin'}
 function canReviewReport(report){return isManager()||(hasPermission('review')&&report.referent_id===currentUser.id)}
@@ -130,7 +137,7 @@ async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&
  if(personalDevice)recordActivity();
  if(!activityWasSet){['click','keydown','touchstart','pointermove','scroll'].forEach(ev=>window.addEventListener(ev,handleActivity,{passive:true}));activityWasSet=true}
  await loadAll();
- try{await window.EW_OFFLINE?.remember(profile)}catch(err){console.error('Stockage hors connexion indisponible',err)}
+ try{await window.EW_OFFLINE?.remember({...profile,offline_cabinet_ids:data.cabinets.map(c=>c.id)})}catch(err){console.error('Stockage hors connexion indisponible',err)}
  window.EW_OFFLINE?.syncAll().catch(err=>console.error(err));
  window.EW_PUSH?.sync().catch(err=>console.error(err));
  const correctionId=new URL(location.href).searchParams.get('correction');
@@ -159,14 +166,32 @@ async function loadAll(){let tables=['clients','end_clients','affairs','cabinets
 }
 async function refresh(){await loadAll();render()}
 function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
- const nav=[['home','home','Accueil'],['folders','folder','Dossiers'],['documents','file','Documents'],['annotations','pen','Annotations'],['account','user','Compte']];
- const extra=[['reports','message','Signalements'],['notifications','bell','Notifications'],['backup','database','Sauvegardes'],...(canManageAccounts()?[['accounts','users','Utilisateurs']]:[])];
+ const nav=isSiteView()?[['home','cabinet','Mon chantier'],['documents','file','Schémas'],['annotations','pen','Mes corrections'],['notifications','bell','Notifications'],['account','user','Compte']]:[['home','home','Accueil'],['folders','folder','Dossiers'],['documents','file','Documents'],['annotations','pen','Annotations'],['account','user','Compte']];
+ const extra=isSiteView()?[]:[['reports','message','Signalements'],['notifications','bell','Notifications'],['backup','database','Sauvegardes'],...(canManageAccounts()?[['accounts','users','Utilisateurs']]:[])];
+ if(isSiteView()&&!nav.some(item=>item[0]===tab)&&tab!=='offline')tab='home';
  const tabs=[...nav,...extra],selected=tabs.find(x=>x[0]===tab)||nav[0],notifCount=data.notifications.filter(n=>n.recipient_id===currentUser.id&&!n.is_read&&!notificationTreated(n)).length;
  main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav" aria-label="Navigation principale">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
  $$('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
- const pages={home:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
+ const pages={home:isSiteView()?renderSiteHome:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
+function renderSiteHome(){
+ const v=$('#view');
+ v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE CHANTIER</small><h1>${data.affairs.length>1?'Mes chantiers':'Mon chantier'}</h1><p>Bonjour ${esc(profile.full_name)}. Retrouvez les schémas de vos chantiers et transmettez vos corrections.</p></div></div>${data.affairs.map(a=>`<section class="card"><h2>${esc(a.name)}</h2><p class="muted">${esc(data.clients.find(c=>c.id===a.client_id)?.name||'')}</p><div class="ew-list">${data.cabinets.filter(c=>c.affair_id===a.id).map(c=>`<button class="ew-recent" data-site-cabinet="${esc(c.id)}"><span class="ew-recent-icon">${ewIcon('cabinet',26)}</span><span class="ew-recent-main"><strong>${esc(c.name)}</strong><span>${data.documents.filter(d=>d.cabinet_id===c.id).length} schéma(s)</span></span>${ewIcon('chevron',20)}</button>`).join('')||'<p>Aucune armoire disponible pour le moment.</p>'}</div></section>`).join('')||'<section class="card"><h2>Aucun chantier attribué</h2><p>Votre responsable doit vous attribuer une affaire pour afficher ses schémas.</p></section>'}`;
+ $$('[data-site-cabinet]',v).forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.siteCabinet;renderSiteCabinet()});
+}
+function renderSiteCabinet(){
+ tab='home';render();
+ const c=cabinetById(selectedCabinet);if(!c)return;
+ const a=affairById(c.affair_id),v=$('#view'),docs=orderedDocuments(data.documents.filter(d=>d.cabinet_id===c.id));
+ v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card"><h2>Schémas</h2>${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button>`:''}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
+ $('#siteBack',v).onclick=()=>{tab='home';render()};
+ $$('[data-site-view]',v).forEach(b=>b.onclick=()=>openCorrections(b.dataset.siteView,1));
+ $$('[data-site-edit]',v).forEach(b=>b.onclick=async()=>{
+  const d=data.documents.find(row=>row.id===b.dataset.siteEdit);if(!d||!canAccessDocument(d)||!hasPermission('annotate'))return;
+  b.disabled=true;try{await window.EW_OFFLINE.onlineEditor(d)}catch(err){error(err)}finally{b.disabled=false}
+ });
+}
 function renderHome(){const v=$('#view');
  const last=data.cabinets.slice().reverse().slice(0,4);
  const stat=(kind,label,value)=>`<div class="ew-stat" data-open="${kind}"><span class="ew-stat-icon">${ewIcon(kind==='clients'?'users':kind==='affairs'?'briefcase':kind==='cabinets'?'cabinet':'file',25)}</span><span class="ew-stat-label">${label}</span><strong>${value}</strong>${ewIcon('chevron',17)}</div>`;
@@ -233,7 +258,7 @@ function annotationRows(rows,filter){return rows.filter(n=>filter==='all'||(filt
 function annotationFilters(rows,filter){
  return `<div class="toolbar" role="group" aria-label="Filtrer les annotations">${[['open','À traiter'],['closed','Traitées'],['all','Toutes']].map(([value,label])=>`<button type="button" class="${value===filter?'':'secondary'}" data-note-filter="${value}" aria-pressed="${value===filter}">${label} (${annotationRows(rows,value).length})</button>`).join('')}</div>`;
 }
-function renderCabinet(){tab='folders';render();const c=cabinetById(selectedCabinet);if(!c)return;const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),docs=orderedDocuments(data.documents.filter(x=>x.cabinet_id===c.id)),siblings=data.cabinets.filter(x=>x.affair_id===c.affair_id),container=$('#view');
+function renderCabinet(){if(isSiteView())return renderSiteCabinet();tab='folders';render();const c=cabinetById(selectedCabinet);if(!c)return;const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),docs=orderedDocuments(data.documents.filter(x=>x.cabinet_id===c.id)),siblings=data.cabinets.filter(x=>x.affair_id===c.affair_id),container=$('#view');
  const nameOfStatus=s=>({published:'publié',archived:'archivé',draft:'brouillon',trashed:'corbeille'}[s]||s);
  container.innerHTML=`<div class="ew-breadcrumb"><button id="back">${ewIcon('home',17)}</button><span>${esc(cl?.name||'Client')}</span>${ewIcon('chevron',14)}<span>${esc(a?.year||'')}</span>${ewIcon('chevron',14)}<span>${esc(a?.name||'Affaire')}</span>${ewIcon('chevron',14)}<strong>${esc(c.name)}</strong></div>
  <div class="ew-cab-identity"><span class="ew-cab-avatar">${ewIcon('cabinet',44)}</span><span><h1>${esc(c.name)}</h1><p>Armoire électrique</p><small>Projet : ${esc(a?.name)} · Année : ${esc(a?.year)} · Client : ${esc(cl?.name)}</small><p>Référent · ${esc(data.profiles.find(p=>p.id===a?.referent_id&&p.active)?.full_name||'À affecter')}</p>${a&&isManager()?'<div class="toolbar"><button class="secondary" id="assignReferent">Affecter le référent</button><button class="secondary" id="cabinetOptions">Options</button></div>':''}</span></div>
@@ -305,12 +330,12 @@ function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen
 function isDrawing(annotation){return String(annotation?.content||'').startsWith('EW_DRAW_V1:')}
 async function openCorrections(id,page){const d=data.documents.find(x=>x.id===id);if(!d)return;try{await window.EW_OFFLINE.onlineEditor(d,undefined,{readOnly:true,initialPage:page})}catch(err){error(err)}}
 function renderAnnotations(filter='open'){
- const v=$('#view'),all=data.annotations.slice().sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),rows=annotationRows(all,filter);
+ const v=$('#view'),all=data.annotations.filter(n=>!isSiteView()||n.author_id===currentUser.id).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),rows=annotationRows(all,filter);
  v.innerHTML=`<div class="ew-screen-title"><div><small>NOTES ET CORRECTIONS</small><h1>Annotations</h1><p>Commentaires et modifications liés aux révisions des schémas.</p></div></div>${annotationFilters(all,filter)}<div class="ew-list">${rows.map(n=>{const d=data.documents.find(x=>x.id===n.document_id);return `<button class="ew-recent" data-annotation="${esc(n.id)}" data-openpdf="${n.document_id}" data-correction-page="${isDrawing(n)?esc(n.page||1):''}"><span class="ew-recent-icon">${ewIcon('pen',23)}</span><span class="ew-recent-main"><small>${esc(cabinetName(d?.cabinet_id))} · Rév. ${esc(String(d?.revision||'').toUpperCase())} · Page ${esc(n.page||1)} · ${esc(annotationStatusLabel(n))}</small><strong>${esc(d?.filename||'Document')}</strong><span>${isDrawing(n)?'Correction graphique':'Commentaire : '+esc(String(n.content||'').slice(0,80))}</span></span>${ewIcon('chevron',19)}</button>`}).join('')||`<p class="ew-empty">${filter==='closed'?'Aucune annotation traitée.':filter==='all'?'Aucune annotation pour le moment.':'Aucune annotation à traiter.'}</p>`}</div>`;
  $$('[data-note-filter]',v).forEach(b=>b.onclick=()=>renderAnnotations(b.dataset.noteFilter));
  $$('[data-annotation]',v).forEach(b=>b.onclick=()=>openAnnotationDetails(b.dataset.annotation));
 }
-function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button><button data-go="reports">${ewIcon('message',21)} Signalements ${ewIcon('chevron',19)}</button><button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button><button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
+function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${!isSiteView()?`<button data-go="reports">${ewIcon('message',21)} Signalements ${ewIcon('chevron',19)}</button>`:''}${!isSiteView()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
  $('#accountPersonalDevice').onchange=async e=>{try{await storeDeviceMode(e.target.checked);renderAccount()}catch(err){e.target.checked=personalDevice;error(err)}};
  $$('[data-go]').forEach(b=>b.onclick=()=>{tab=b.dataset.go;render()});$('#logoutApp').onclick=async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}}
 
@@ -322,7 +347,7 @@ function renderAccounts(){
  view.innerHTML=`<div class="ew-screen-title"><div><h1>Utilisateurs</h1></div><button id="createAccount">Créer un compte</button></div>
  <div class="ew-list">${people.map(person=>`<button class="ew-recent" data-account-id="${esc(person.id)}">
  <span class="ew-recent-main"><strong>${esc(person.full_name)}</strong>
- <span>${esc(accountRoles[person.role])}${person.username?' · '+esc(person.username):''}${person.active?'':' · Désactivé'}</span></span>${ewIcon('chevron',19)}</button>`).join('')||'<p class="ew-empty">Aucun compte Référent, Atelier ou Chantier.</p>'}</div>`;
+ <span>${esc(accountRoles[person.role])}${person.username?' · '+esc(person.username):''}${person.active?'':' · Désactivé'}${Array.isArray(person.allowed_affair_ids)?' · '+person.allowed_affair_ids.length+' affaire(s) autorisée(s)':''}</span></span>${ewIcon('chevron',19)}</button>`).join('')||'<p class="ew-empty">Aucun compte Référent, Atelier ou Chantier.</p>'}</div>`;
  $('#createAccount',view).onclick=()=>openAccountForm();
  $$('[data-account-id]',view).forEach(b=>b.onclick=()=>openAccountForm(people.find(p=>p.id===b.dataset.accountId)));
 }
@@ -336,19 +361,24 @@ function openAccountForm(person){
  <input id="accountUsername" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" placeholder="prenom.nom" autocapitalize="none" spellcheck="false" autocomplete="off">
  <label for="accountPassword">Mot de passe initial</label><input id="accountPassword" name="password" type="password" required minlength="10" maxlength="72" autocomplete="new-password">`}
  <label for="accountRole">Profil</label><select id="accountRole" name="role">${Object.entries(accountRoles).map(([value,label])=>`<option value="${value}" ${role===value?'selected':''}>${label}</option>`).join('')}</select>
+ <label for="accountAccessMode">Affaires accessibles</label><select id="accountAccessMode"><option value="all">Toutes les affaires</option><option value="selected">Uniquement les affaires sélectionnées</option></select>
+ <fieldset id="accountAffairs"><legend>Chantiers autorisés</legend><p class="small muted">Sans sélection, aucun chantier n’est accessible. Vous pourrez modifier cette liste ensuite.</p>${data.affairs.map(a=>`<label class="row"><input type="checkbox" name="allowed_affairs" value="${esc(a.id)}" ${person?.allowed_affair_ids?.includes(a.id)?'checked':''}> ${esc(a.name)} · ${esc(data.clients.find(c=>c.id===a.client_id)?.name||'')} · ${esc(a.year)}</label>`).join('')||'<p>Aucune affaire disponible.</p>'}</fieldset>
  <fieldset><legend>Droits individuels</legend>${Object.entries(permissionLabels).map(([value,label])=>`<label class="row"><input type="checkbox" name="permissions" value="${value}"> ${label}</label>`).join('')}</fieldset>
  ${person?`<label class="row"><input type="checkbox" name="active" ${person.active?'checked':''}> Compte actif</label>`:''}
  <button type="submit">${person?'Enregistrer les droits':'Créer le compte'}</button> ${person?'<button type="button" class="secondary" id="trashAccount">Supprimer le compte</button>':''}<p class="error" data-account-error hidden role="alert"></p></form>`);
  const form=$('#ew-account-form',m),roles=$('#accountRole',form),checks=$$('[name="permissions"]',form);
  const setRights=rights=>checks.forEach(input=>{input.checked=rights.includes(input.value)});
  setRights(person?Object.keys(permissionLabels).filter(key=>hasPermission(key,{...person,active:true})):accountDefaults[role]);
- roles.onchange=()=>setRights(accountDefaults[roles.value]);
+ const access=$('#accountAccessMode',form),affairChoices=$('#accountAffairs',form);
+ access.value=Array.isArray(person?.allowed_affair_ids)||(!person&&role==='terrain')?'selected':'all';
+ const showAffairs=()=>{affairChoices.hidden=access.value!=='selected'};access.onchange=showAffairs;showAffairs();
+ roles.onchange=()=>{setRights(accountDefaults[roles.value]);if(!person){access.value=roles.value==='terrain'?'selected':'all';showAffairs()}};
  if(person)$('#trashAccount',m).onclick=()=>changeTrash('account',person.id,person.full_name,true,()=>m.remove());
  form.onsubmit=async e=>{
   e.preventDefault();const payload=new FormData(form),button=$('button[type=submit]',form),message=$('[data-account-error]',form);
   button.disabled=true;message.hidden=true;
   try{
-   const body={action:person?'update':'create',full_name:payload.get('full_name'),role:roles.value,permissions:payload.getAll('permissions')};
+   const body={action:person?'update':'create',full_name:payload.get('full_name'),role:roles.value,permissions:payload.getAll('permissions'),allowed_affair_ids:access.value==='selected'?payload.getAll('allowed_affairs'):null};
    if(person)Object.assign(body,{id:person.id,active:payload.has('active')});
    else Object.assign(body,{username:payload.get('username'),password:payload.get('password')});
    const result=await sb.functions.invoke('manage-accounts',{body});
@@ -633,7 +663,7 @@ function updateOfflineScreen(){
 }
 async function init(){if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
  window.EW_OFFLINE.init({
-  client:sb,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),canSend:()=>hasPermission('send'),
+  client:sb,canAccessDocument,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),canSend:()=>hasPermission('send'),
   report:error,submit:submitCorrectionRequest,
   openOnline:async id=>{await loadAll();await openDocument(id)},
   back:async()=>{tab='account';await signedIn()},

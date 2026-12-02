@@ -83,7 +83,7 @@
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    return all.filter((record) => record.owner === owner);
+    return all.filter((record) => record.owner === owner && (!options.canAccessDocument || options.canAccessDocument(record.document)));
   }
   function group(rows, owner, page, visibility) {
     return rows.filter(
@@ -332,6 +332,7 @@
   }
   async function getRecord(document) {
     const record = await read("documents", key(document.id));
+    if (record && options.canAccessDocument && !options.canAccessDocument(record.document)) throw Error("Ce schéma ne fait pas partie de tes chantiers autorisés.");
     if (!record)
       throw Error(
         "Ce schéma doit être téléchargé avant de partir hors connexion.",
@@ -435,6 +436,7 @@
     return { rows: overlay(record), message };
   }
   async function save(document, page, visibility, content, initialRows) {
+    if(options.canAccessDocument && !options.canAccessDocument(document)) throw Error("Ce schéma ne fait pas partie de tes chantiers autorisés.");
     const owner = user().id,
       recordKey = key(document.id);
     await change("documents", recordKey, (current) => {
