@@ -116,3 +116,16 @@ body .ew-editor-compare button{font-size:13px;min-height:36px;padding:6px 12px!i
 body .ew-editor-compare button[aria-pressed="true"]{background:#424850!important;color:#fff!important;border-color:#424850!important}
 .ew-ink-layer.ew-ink-original{opacity:0}
 .ew-review-comment{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Folios et rendu détaillé de la zone visible, sans agrandir toute la page en mémoire. */
+.ew-pdf-detail{position:absolute;pointer-events:none;display:block}
+.ew-pdf-detail[hidden],.ew-folio-picker[hidden]{display:none!important}
+.ew-editor-viewport>.ew-ink-layer{z-index:2}
+.ew-folio-picker{flex:none;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:8px 12px;background:#fff;border-bottom:1px solid var(--ew-border)}
+.ew-folio-picker label{display:flex;align-items:center;gap:8px;font-size:13px}
+.ew-folio-picker input{width:80px;min-height:40px;font-size:16px!important;margin:0}
+.ew-folio-picker button{min-height:40px;padding:7px 12px!important;font-size:13px}
+.ew-editor-pages .ew-editor-page-label{min-width:68px;font-variant-numeric:tabular-nums}
+@media(max-width:580px){.ew-editor-pages button{min-width:30px;min-height:38px;padding:5px!important}.ew-editor-pages .ew-editor-page-label{min-width:62px}}
+
+@media(max-width:580px){.ew-editor-head{padding-top:max(8px,env(safe-area-inset-top))}.ew-editor-head>.secondary{position:absolute;right:8px;top:max(8px,env(safe-area-inset-top))}.ew-editor-title{padding-right:34px}.ew-editor-status{font-size:10px;line-height:1.35}}
