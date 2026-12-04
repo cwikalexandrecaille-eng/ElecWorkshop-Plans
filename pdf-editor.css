@@ -129,3 +129,27 @@ body .ew-editor-compare button[aria-pressed="true"]{background:#424850!important
 @media(max-width:580px){.ew-editor-pages button{min-width:30px;min-height:38px;padding:5px!important}.ew-editor-pages .ew-editor-page-label{min-width:62px}}
 
 @media(max-width:580px){.ew-editor-head{padding-top:max(8px,env(safe-area-inset-top))}.ew-editor-head>.secondary{position:absolute;right:8px;top:max(8px,env(safe-area-inset-top))}.ew-editor-title{padding-right:34px}.ew-editor-status{font-size:10px;line-height:1.35}}
+
+/* Gestion des symboles et atelier de dessin au doigt/stylet. */
+.ew-symbol-manager{position:fixed;inset:0;z-index:100010;background:#f5f6f7;overflow:auto;overscroll-behavior:contain;color:#30343a}
+.ew-symbol-manager-panel{max-width:1000px;margin:auto;padding:12px 12px max(16px,env(safe-area-inset-bottom))}
+.ew-symbol-manager header{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;background:#f5f6f7;color:#30343a;border-bottom:1px solid #dce0e4}
+.ew-symbol-manager [hidden]{display:none!important}
+.ew-symbol-filters,.ew-drawing-tools,.ew-drawing-settings,.ew-drawing-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+.ew-symbol-manager button{min-height:42px;font-size:13px;padding:9px 12px!important}
+.ew-symbol-filters input{flex:1;min-width:150px}.ew-symbol-filters select{width:auto;max-width:100%}
+.ew-managed-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.ew-managed-symbol{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px solid #dce0e4;border-radius:12px;padding:12px;background:white}
+.ew-managed-symbol>canvas{width:64px;height:64px;flex:none}.ew-managed-symbol>div:not(.ew-managed-actions){flex:1;min-width:100px}
+.ew-managed-symbol small{display:block;color:#737981}.ew-managed-actions{display:flex;flex-wrap:wrap;gap:5px;width:100%}
+.ew-symbol-metadata{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.ew-symbol-metadata input{font-size:16px;width:100%;margin-top:5px}
+.ew-symbol-drawing{display:block;width:min(100%,520px,65dvh);height:auto;aspect-ratio:1;margin:auto;touch-action:none;user-select:none;-webkit-user-select:none;border:1px solid #b8c0c7;background:#fff;border-radius:8px}
+.ew-drawing-tools button.is-active{background:#dce2e7!important;border:2px solid #687887!important;color:#26333e!important}
+.ew-drawing-settings label{display:flex;gap:6px;align-items:center;margin:0;font-size:13px}.ew-drawing-settings input[type=checkbox]{width:auto}
+.ew-drawing-settings input[type=text]{min-width:140px;max-width:280px;font-size:16px}
+.ew-symbol-message{position:static;padding:10px;background:#fff;border-top:1px solid #dce0e4;font-size:13px;white-space:pre-wrap}
+.ew-symbol-manager.is-saving button,.ew-symbol-manager.is-saving input{pointer-events:none;opacity:.6}
+@media(max-width:580px){.ew-symbol-metadata{grid-template-columns:1fr 1fr;align-items:end;gap:8px}.ew-symbol-metadata label{font-size:12px}.ew-symbol-head{flex-wrap:wrap}.ew-symbol-manager-panel{padding-top:max(8px,env(safe-area-inset-top))}}
+
+.ew-drawing-tools{flex-wrap:nowrap;overflow-x:auto;padding-bottom:5px}.ew-drawing-tools button{flex:none}.ew-drawing-settings input[type=number]{width:64px;padding:8px;font-size:16px}.ew-drawing-settings input[type=text]{flex:1;max-width:none}.ew-symbol-metadata label{margin-bottom:0}

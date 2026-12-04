@@ -34,6 +34,7 @@ jobs:
           cp app.js _site/app.js
           cp index.html _site/index.html
           cp pdf-editor.js _site/pdf-editor.js
+          cp symbol-library.js _site/symbol-library.js
           cp pdf-editor.css _site/pdf-editor.css
           cp redesign.css _site/redesign.css
           cp ui-v3.css _site/ui-v3.css
@@ -56,6 +57,7 @@ jobs:
           test -s _site/icon-512.png
           node --check _site/app.js
           node --check _site/pdf-editor.js
+          node --check _site/symbol-library.js
           test -s _site/ui-v3.css
           grep -q 'ui-v3.css' _site/index.html
           touch _site/.nojekyll

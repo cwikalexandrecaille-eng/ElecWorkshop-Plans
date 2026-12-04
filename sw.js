@@ -9,6 +9,7 @@ const localAssets = [
   "./updates.js",
   "./push.js",
   "./pdf-editor.js",
+  "./symbol-library.js",
   "./style.css",
   "./pdf-editor.css",
   "./redesign.css",

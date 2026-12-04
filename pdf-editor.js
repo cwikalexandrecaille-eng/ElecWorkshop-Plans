@@ -8,12 +8,12 @@ function draw(ctx,list,w,h){for(const o of list){ctx.save();ctx.lineJoin=ctx.lin
 
 function renderSym(ctx,o,w,h){
 const ww=(o.w||.07)*w,hh=(o.h||.09)*h;
-ctx.save();ctx.translate(o.x*w,o.y*h);ctx.rotate((o.rotation||0)*Math.PI/180);ctx.strokeStyle=o.color||'#30343a';ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=Math.max(1.5,ww*.032);ctx.lineCap='round';
+ctx.save();ctx.translate(o.x*w,o.y*h);ctx.rotate((o.rotation||0)*Math.PI/180);ctx.strokeStyle=o.color||'#30343a';ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=o.previewStroke||Math.max(1.5,ww*.032);ctx.lineCap='round';
 for(const p of (Array.isArray(o.paths)?o.paths:[])){if(!Array.isArray(p))continue;let [t,a,b,c,d]=p;ctx.beginPath();
 if(t==='l'){ctx.moveTo((a-.5)*ww,(b-.5)*hh);ctx.lineTo((c-.5)*ww,(d-.5)*hh);ctx.stroke()}
 if(t==='r')ctx.strokeRect((a-.5)*ww,(b-.5)*hh,c*ww,d*hh);
 if(t==='c'){ctx.arc((a-.5)*ww,(b-.5)*hh,c*Math.min(ww,hh),0,Math.PI*2);ctx.stroke()}
-if(t==='t'){ctx.font='bold '+Math.max(9,ww*.3)+'px sans-serif';ctx.textAlign='center';ctx.fillText(String(c||''),(a-.5)*ww,(b-.5)*hh)}
+if(t==='t'){ctx.font='bold '+(Number(p[4])>0?Math.max(1,ww*Number(p[4])):Math.max(9,ww*.3))+'px sans-serif';ctx.textAlign='center';ctx.fillText(String(c||''),(a-.5)*ww,(b-.5)*hh)}
 if(t==='b'){ctx.moveTo((a-.5)*ww,(b-.5)*hh);ctx.bezierCurveTo((c-.5)*ww,(d-.5)*hh,(p[5]-.5)*ww,(p[6]-.5)*hh,(p[7]-.5)*ww,(p[8]-.5)*hh);ctx.stroke()}
 if(t==='d'){ctx.save();ctx.setLineDash([Math.max(3,ww*.045),Math.max(3,ww*.034)]);ctx.moveTo((a-.5)*ww,(b-.5)*hh);ctx.lineTo((c-.5)*ww,(d-.5)*hh);ctx.stroke();ctx.restore()}
 if(t==='e'){ctx.ellipse((a-.5)*ww,(b-.5)*hh,c*ww,d*hh,0,0,Math.PI*2);ctx.stroke()}
@@ -124,7 +124,7 @@ if(o.k==='text')return x>=o.x-.016&&x<=o.x+Math.max(.045,String(o.text||'').leng
 return hit(o,x,y)}
 
 function hit(o,x,y){if(o.k==='white')return x>=Math.min(o.x,o.x2)-.025&&x<=Math.max(o.x,o.x2)+.025&&y>=Math.min(o.y,o.y2)-.025&&y<=Math.max(o.y,o.y2)+.025;if(o.k==='text')return Math.abs(o.x-x)<.22&&Math.abs(o.y-y)<.045;if(o.k==='line'){const dx=o.x2-o.x,dy=o.y2-o.y,t=clamp(((x-o.x)*dx+(y-o.y)*dy)/(dx*dx+dy*dy||1));return Math.hypot(x-o.x-t*dx,y-o.y-t*dy)<.025}return(o.pts||[]).some(p=>Math.hypot(x-p[0],y-p[1])<.025)}
-async function open({sb,document:doc,user,docUrl,initialPage=1,readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations }){
+async function open({sb,document:doc,user,docUrl,initialPage=1,readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,manageSymbols }){
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
 window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
@@ -190,6 +190,7 @@ const libHead=E('div',undefined,'ew-symbol-head'),libTitle=E('strong','Biblioth�
 const backToGallery=E('button','‹ Autres symboles','secondary');backToGallery.type='button';backToGallery.className='ew-symbol-back';backToGallery.onclick=()=>{libForm.replaceChildren();library.classList.remove('ew-symbol-detail-open');libSearch.hidden=false;libList.hidden=false;library.scrollTop=0};
 libSearch.type='search';libSearch.placeholder='Rechercher…';libHead.append(libTitle,backToGallery,libClose);library.append(libHead,libSearch,libList,libForm);libClose.onclick=()=>{library.hidden=true;libForm.replaceChildren()};
 libSearch.oninput=()=>renderCatalog();
+if(manageSymbols&&!readOnly){const manage=E('button','Gérer / Dessiner','secondary');manage.type='button';libHead.insertBefore(manage,libClose);manage.onclick=async()=>{manage.disabled=true;try{const updated=await manageSymbols();if(updated){symbolCatalog=mergeCatalog(updated);renderCatalog()}}catch(error){setStatus(error.message,true)}finally{manage.disabled=false}}}
 function renderCatalog(){
 libList.replaceChildren();
 const query=libSearch.value.trim().toLocaleLowerCase('fr');
@@ -485,9 +486,10 @@ backLink.onclick=()=>{const previous=historyStack.at(-1);if(previous)goToPage(pr
 visibility.onchange=()=>{if(dirty&&!confirm('Abandonner les modifications non enregistrées ?')){visibility.value=visibility.value==='shared'?'personal':'shared';return}load()};
 function end(){if(saving)return;if(dirty&&!confirm('Fermer sans enregistrer ?'))return;viewportObserver?.disconnect();clearTimeout(qualityTimer);clearTimeout(prefetchTimer);pageSerial++;cancelDetail();for(const task of renderTasks){try{task.cancel()}catch(_){}}for(const entry of pageCache.values())entry.canvas.width=entry.canvas.height=0;pageCache.clear();detailCanvas.width=detailCanvas.height=0;pdfCanvas.width=pdfCanvas.height=0;ink.width=ink.height=0;loadingTask?.destroy().catch(()=>{});backdrop._resizeCtl?.abort();backdrop.remove();document.body.classList.remove('ew-editing');onClose?.()}
 close.onclick=end;
-try{setStatus('Chargement du schéma…');loadingTask=window.pdfjsLib.getDocument(pdfData?{data:pdfData}:await docUrl(doc));pdf=await loadingTask.promise;if(!backdrop.isConnected)return;folioInput.max=String(pdf.numPages);if(annotationRows){rows=annotationRows}else{const r=await sb.from('annotations').select('*').eq('document_id',doc.id);if(r.error)throw r.error;rows=r.data||[]}page=clamp(Math.trunc(Number(initialPage))||1,1,pdf.numPages);if(readOnly){compare.hidden=!rows.some(r=>decode(r.content)?.length);await renderPage();selectMode('navigate');return}const catalog=catalogRows?{data:catalogRows}:await sb.from('electrical_symbols').select('id,slug,name,category,paths,active').eq('active',true).order('category').order('name');if(catalog.error){symbolCatalog=[...BUILTIN_SYMBOLS];setStatus('Symboles intégrés disponibles (connexion bibliothèque momentanément indisponible).')}
-else{const fromDb=catalog.data||[];symbolCatalog=[...fromDb.filter(x=>Array.isArray(x.paths)&&x.paths.length),...BUILTIN_SYMBOLS.filter(x=>!fromDb.some(y=>y.slug===x.slug))];}
+try{setStatus('Chargement du schéma…');loadingTask=window.pdfjsLib.getDocument(pdfData?{data:pdfData}:await docUrl(doc));pdf=await loadingTask.promise;if(!backdrop.isConnected)return;folioInput.max=String(pdf.numPages);if(annotationRows){rows=annotationRows}else{const r=await sb.from('annotations').select('*').eq('document_id',doc.id);if(r.error)throw r.error;rows=r.data||[]}page=clamp(Math.trunc(Number(initialPage))||1,1,pdf.numPages);if(readOnly){compare.hidden=!rows.some(r=>decode(r.content)?.length);await renderPage();selectMode('navigate');return}const catalog=catalogRows?{data:catalogRows}:await sb.from('electrical_symbols').select('id,slug,name,category,paths,active').order('category').order('name');if(catalog.error){symbolCatalog=[...BUILTIN_SYMBOLS];setStatus('Symboles intégrés disponibles (connexion bibliothèque momentanément indisponible).')}
+else{const fromDb=catalog.data||[];symbolCatalog=mergeCatalog(fromDb);}
 renderCatalog();await renderPage();selectMode('navigate')}catch(e){setStatus('Erreur de chargement : '+e.message,true)}
 }
-window.EW_PDF_EDITOR={open,exportCorrections};
+function mergeCatalog(rows=[]){return [...rows.filter(s=>Array.isArray(s.paths)&&s.paths.length),...BUILTIN_SYMBOLS.filter(s=>!rows.some(r=>r.slug===s.slug))]}
+window.EW_PDF_EDITOR={open,exportCorrections,catalog:mergeCatalog,drawSymbol:renderSym};
 })();

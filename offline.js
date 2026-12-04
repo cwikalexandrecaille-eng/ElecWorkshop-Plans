@@ -235,8 +235,7 @@
     let catalog = [];
     const symbols = await options.client
       .from("electrical_symbols")
-      .select("id,slug,name,category,paths,active")
-      .eq("active", true);
+      .select("id,slug,name,category,paths,active");
     if (!symbols.error) catalog = symbols.data || [];
     const record = await change("documents", key(document.id), (current) => {
       if (current?.pending.length)
@@ -285,6 +284,7 @@
       annotationRows: snapshot.rows,
       initialPage,
       readOnly: readOnly || !options.canAnnotate(),
+      manageSymbols: options.canManageSymbols?.() ? options.manageSymbols : undefined,
       onClose: afterClose,
       saveAnnotations: async (page, visibility, content, rows) => {
         let base = baseline(rows, user().id, page, visibility);
@@ -560,6 +560,25 @@
       )
         return;
     }
+    let catalog = latest.catalog;
+    const owner = user()?.id;
+    const keepCatalog = async (rows) => {
+      if (!rows || user()?.id !== owner) return;
+      catalog = rows;
+      await change("documents", latest.key, current =>
+        current && current.owner === owner ? { ...current, catalog: rows } : current);
+    };
+    if (navigator.onLine) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const result = await options.client.from("electrical_symbols")
+          .select("id,slug,name,category,paths,active").abortSignal(controller.signal);
+        if (!result.error) await keepCatalog(result.data || []);
+      } catch (_) { /* Keep the downloaded library if the connection fails. */ }
+      finally { clearTimeout(timeout); }
+    }
+    if (user()?.id !== owner) throw Error("Reconnecte-toi pour ouvrir ce schéma.");
     await window.EW_PDF_EDITOR.open({
       sb: options.client,
       document: latest.document,
@@ -568,12 +587,17 @@
       pdfData: await latest.blob.arrayBuffer(),
       annotationRows: viewRows || overlay(latest),
       initialPage,
-      catalogRows: latest.catalog,
+      catalogRows: catalog,
       refreshAnnotations:
         !readOnly && !viewRows
           ? async () => editorState(await getRecord(document))
           : undefined,
       readOnly: readOnly || !options.canAnnotate(),
+      manageSymbols: options.canManageSymbols?.() ? async () => {
+        const rows = await options.manageSymbols();
+        await keepCatalog(rows);
+        return rows;
+      } : undefined,
       saveAnnotations: (page, visibility, content, rows) =>
         save(document, page, visibility, content, rows),
       onSubmitCorrections: options.canSend()

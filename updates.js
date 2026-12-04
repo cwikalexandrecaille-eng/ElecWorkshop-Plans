@@ -4,7 +4,7 @@
   if (!/^[a-f0-9]{40}$/.test(current || '')) return;
   const root = new URL('./', location.href);
   let available, banner, action, message, checking = false, applying = false;
-  const hasWork = () => !!document.querySelector('.ew-editor-backdrop, .modal-bg, form[data-ew-update-dirty="true"]');
+  const hasWork = () => !!document.querySelector('.ew-editor-backdrop, .ew-symbol-manager, .modal-bg, form[data-ew-update-dirty="true"]');
   const blockedMessage = 'Enregistre les modifications en cours, puis ferme la fenêtre ouverte avant d’actualiser.';
 
   document.addEventListener('input', trackForm, true);
