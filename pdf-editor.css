@@ -20,7 +20,7 @@ body.ew-editing{overflow:hidden!important}
 .ew-editor-pages button,.ew-zoom-controls button{min-width:32px;min-height:33px;padding:5px 8px!important;border-radius:8px!important}
 .ew-editor-page-label,.ew-zoom-controls span{font-size:12px;color:#626970;min-width:42px;text-align:center}
 .ew-editor-viewport{flex:1;min-height:0;width:100%;position:relative;overflow:hidden;background:#e9ebed;touch-action:none;overscroll-behavior:contain}
-.ew-editor-workspace{position:absolute;top:0;left:0;transform-origin:top left;background:white;box-shadow:0 2px 14px #1b27331e;will-change:transform}
+.ew-editor-workspace{position:absolute;top:0;left:0;transform-origin:top left;background:white;box-shadow:0 2px 14px #1b27331e}
 .ew-pdf-layer,.ew-ink-layer{position:absolute;inset:0;width:100%;height:100%;display:block}
 .ew-ink-layer{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .ew-editor-dock{flex:none;background:#fff;border-top:1px solid #e0e3e6;padding:7px 8px max(7px,env(safe-area-inset-bottom));box-shadow:0 -3px 10px #00000008}
@@ -118,7 +118,7 @@ body .ew-editor-compare button[aria-pressed="true"]{background:#424850!important
 .ew-review-comment{white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* Folios et rendu détaillé de la zone visible, sans agrandir toute la page en mémoire. */
-.ew-pdf-detail{position:absolute;pointer-events:none;display:block}
+.ew-pdf-detail{position:absolute;z-index:1;pointer-events:none;display:block;max-width:none;transform:none}
 .ew-pdf-detail[hidden],.ew-folio-picker[hidden]{display:none!important}
 .ew-editor-viewport>.ew-ink-layer{z-index:2}
 .ew-folio-picker{flex:none;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:8px 12px;background:#fff;border-bottom:1px solid var(--ew-border)}

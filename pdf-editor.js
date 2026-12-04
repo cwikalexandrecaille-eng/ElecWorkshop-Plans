@@ -143,7 +143,7 @@ const fontLabel=E('label','Texte ');fontLabel.className='ew-font-control';fontLa
 options.append(label('Couleur ',color),label('Épaisseur ',stroke),fontLabel,label('Visibilité ',visibility),save);
 const actions=E('div',undefined,'ew-symbol-actions'),editTextBtn=E('button','Modifier texte','secondary'),groupBtn=E('button','Grouper','secondary'),splitBtn=E('button','Dissocier','secondary'),rotateBtn=E('button','↻ 90°','secondary'),growBtn=E('button','+ Taille','secondary'),shrinkBtn=E('button','− Taille','secondary'),deleteBtn=E('button','Supprimer','secondary');
 actions.append(editTextBtn,groupBtn,splitBtn,rotateBtn,shrinkBtn,growBtn,deleteBtn);actions.hidden=true;dock.append(actions);
-navigator.append(prev,pageLabel,next,backLink);controls.append(minus,zoomLabel,plus,fit);top.append(heading,navigator,controls,close);stage.append(pdfCanvas,detailCanvas);viewport.append(stage,ink);detailCanvas.hidden=true;
+navigator.append(prev,pageLabel,next,backLink);controls.append(minus,zoomLabel,plus,fit);top.append(heading,navigator,controls,close);stage.append(pdfCanvas);viewport.append(stage,detailCanvas,ink);detailCanvas.hidden=true;
 panel.append(top,pagePicker);
 const compare=E('div',undefined,'ew-editor-compare');compare.hidden=true;
 if(readOnly){
@@ -273,7 +273,7 @@ function displayPageLabel(folio){
 }
 function pageWidth(){return Math.min(1250,Math.max(280,viewport.clientWidth-18))}
 const pageCache=new Map(),renderTasks=new Set();
-let detailSerial=0,pageSerial=0,prefetchTimer=null,navigating=false,navigationTarget=null,queuedNavigation=null,links=[],historyStack=[];
+let detailSerial=0,pageSerial=0,prefetchTimer=null,navigating=false,navigationTarget=null,queuedNavigation=null,links=[],historyStack=[],detailView=null;
 function resizeInk(){
  const w=Math.max(1,viewport.clientWidth),h=Math.max(1,viewport.clientHeight),dpr=Math.max(1,window.devicePixelRatio||1);
  inkScale=Math.min(3,dpr,Math.sqrt(8000000/(w*h)),4096/w,4096/h);
@@ -319,25 +319,33 @@ function prefetchNeighbors(){
  },250);
 }
 function bound(){const vw=viewport.clientWidth,vh=viewport.clientHeight,ww=baseW*zoom,hh=baseH*zoom;if(ww<=vw)tx=(vw-ww)/2;else tx=clamp(tx,vw-ww-35,35);if(hh<=vh)ty=(vh-hh)/2;else ty=clamp(ty,vh-hh-35,35)}
-function transform(){bound();stage.style.transform='translate3d('+tx+'px,'+ty+'px,0) scale('+zoom+')';zoomLabel.textContent=Math.round(zoom*100)+' %';paint()}
+function positionDetail(){
+ if(!detailView||detailCanvas.hidden)return;
+ const factor=zoom/detailView.zoom,dx=tx+(detailView.left-detailView.tx)*factor,dy=ty+(detailView.top-detailView.ty)*factor;
+ // A settled detail canvas has no scaled/composited ancestor: one backing pixel per screen pixel.
+ detailCanvas.style.left=dx+'px';detailCanvas.style.top=dy+'px';
+ detailCanvas.style.width=detailCanvas.width/detailView.dpr*factor+'px';detailCanvas.style.height=detailCanvas.height/detailView.dpr*factor+'px';
+}
+function transform(){bound();cancelDetail();stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+zoom+')';positionDetail();zoomLabel.textContent=Math.round(zoom*100)+' %';paint()}
 function setZoom(z,clientX,clientY){if(busy)return;const rect=viewport.getBoundingClientRect(),x=(clientX??(rect.left+rect.width/2))-rect.left,y=(clientY??(rect.top+rect.height/2))-rect.top;const nz=clamp(z,1,6),factor=nz/zoom;tx=x-(x-tx)*factor;ty=y-(y-ty)*factor;zoom=nz;transform();schedulePdfQuality()}
 function schedulePdfQuality(delay=140){clearTimeout(qualityTimer);qualityTimer=setTimeout(()=>renderPdfAtZoom(),delay)}
 async function renderPdfAtZoom(){
  if(!pdfPage||busy||!backdrop.isConnected)return;
- cancelDetail();const serial=detailSerial,p=pdfPage;
- const margin=48/zoom,left=Math.max(0,-tx/zoom-margin),top=Math.max(0,-ty/zoom-margin);
- const right=Math.min(baseW,(viewport.clientWidth-tx)/zoom+margin),bottom=Math.min(baseH,(viewport.clientHeight-ty)/zoom+margin);
+ cancelDetail();const serial=detailSerial,p=pdfPage,snapshot={zoom,tx,ty};
+ // Crop in screen coordinates. The sharp layer is a viewport sibling, never inside the scaled page.
+ const margin=48,left=Math.max(tx,-margin),top=Math.max(ty,-margin);
+ const right=Math.min(tx+baseW*zoom,viewport.clientWidth+margin),bottom=Math.min(ty+baseH*zoom,viewport.clientHeight+margin);
  const w=right-left,h=bottom-top;if(w<=0||h<=0)return;
- // Render only the visible area at device resolution, even at a large zoom.
- const dpr=Math.min(3,Math.max(1,window.devicePixelRatio||1),Math.sqrt(8000000/(w*h*zoom*zoom)),4096/(w*zoom),4096/(h*zoom)),scale=zoom*dpr;
- const canvas=E('canvas');canvas.width=Math.max(1,Math.ceil(w*scale));canvas.height=Math.max(1,Math.ceil(h*scale));
+ const dpr=Math.min(3,Math.max(1,window.devicePixelRatio||1),Math.sqrt(8000000/(w*h)),4095/w,4095/h);
+ const pixelLeft=Math.floor(left*dpr),pixelTop=Math.floor(top*dpr);
+ const canvas=E('canvas');canvas.width=Math.max(1,Math.ceil(right*dpr)-pixelLeft);canvas.height=Math.max(1,Math.ceil(bottom*dpr)-pixelTop);
  try{
-  const view=p.getViewport({scale:baseW/p.getViewport({scale:1}).width*scale});
-  await renderInto(p,canvas,view,[1,0,0,1,-left*scale,-top*scale],'detail');
+  const view=p.getViewport({scale:baseW/p.getViewport({scale:1}).width*snapshot.zoom*dpr});
+  await renderInto(p,canvas,view,[1,0,0,1,snapshot.tx*dpr-pixelLeft,snapshot.ty*dpr-pixelTop],'detail');
   if(serial!==detailSerial||p!==pdfPage||!backdrop.isConnected)return;
   detailCanvas.width=canvas.width;detailCanvas.height=canvas.height;
   detailCanvas.getContext('2d').drawImage(canvas,0,0);
-  Object.assign(detailCanvas.style,{left:left+'px',top:top+'px',width:canvas.width/scale+'px',height:canvas.height/scale+'px'});detailCanvas.hidden=false;
+  detailView={...snapshot,left:pixelLeft/dpr,top:pixelTop/dpr,dpr};detailCanvas.hidden=false;positionDetail();
  }catch(error){if(error?.name!=='RenderingCancelledException'&&serial===detailSerial&&backdrop.isConnected)setStatus('Affichage PDF : '+error.message,true)}
  finally{canvas.width=canvas.height=0}
 }
@@ -360,7 +368,7 @@ async function renderPage(number=page,options={}){
   const entry=await pageEntry(number);if(serial!==pageSerial||!backdrop.isConnected)return false;
   if(options.recordHistory)historyStack.push(rememberView());if(options.back)historyStack.pop();
   page=number;pdfPage=entry.pdfPage;baseW=entry.width;baseH=entry.height;
-  pdfCanvas.width=entry.canvas.width;pdfCanvas.height=entry.canvas.height;pdfCanvas.getContext('2d').drawImage(entry.canvas,0,0);detailCanvas.hidden=true;
+  pdfCanvas.width=entry.canvas.width;pdfCanvas.height=entry.canvas.height;pdfCanvas.getContext('2d').drawImage(entry.canvas,0,0);detailCanvas.hidden=true;detailView=null;
   stage.style.width=baseW+'px';stage.style.height=baseH+'px';resizeInk();
   const view=pdfPage.getViewport({scale:baseW/pdfPage.getViewport({scale:1}).width});
   links=entry.links.filter(a=>a.subtype==='Link'&&Array.isArray(a.rect)).map(a=>{const r=view.convertToViewportRectangle(a.rect);return{...a,box:[Math.min(r[0],r[2]),Math.min(r[1],r[3]),Math.max(r[0],r[2]),Math.max(r[1],r[3])]}}).concat(entry.references||[]);
@@ -431,6 +439,9 @@ function finish(e){const wasPinching=!!gesture;pointers.delete(e.pointerId);if(w
 ink.addEventListener('pointerup',finish);ink.addEventListener('pointercancel',finish);
 ink.addEventListener('dblclick',e=>{if(mode==='navigate')setZoom(zoom<2?zoom*2:1,e.clientX,e.clientY);else if(mode==='select'){const o=selected();if(o?.k==='text'){const t=prompt('Modifier '+(o.field||'le texte')+' :',o.text||'');if(t!==null){o.text=t.slice(0,250);mutate('Texte modifié')}}}});
 viewport.addEventListener('wheel',e=>{if(!e.ctrlKey&&Math.abs(e.deltaY)<5)return;e.preventDefault();setZoom(zoom*(e.deltaY<0?1.12:1/1.12),e.clientX,e.clientY)},{passive:false});
+// Toolbars, symbol forms and the folio picker also resize the viewport without a window resize.
+const viewportObserver=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(!backdrop.isConnected)return;resizeInk();transform();schedulePdfQuality(40)}):null;
+viewportObserver?.observe(viewport);
 minus.onclick=()=>setZoom(zoom/1.4);plus.onclick=()=>setZoom(zoom*1.4);fit.onclick=()=>{zoom=1;tx=ty=0;transform();schedulePdfQuality()};window.addEventListener('resize',()=>{resizeInk();transform();schedulePdfQuality()},{signal:(()=>{const ctl=new AbortController();backdrop._resizeCtl=ctl;return ctl.signal})()});
 let saving=false;
 save.onclick=async()=>{
@@ -472,7 +483,7 @@ pageLabel.onclick=()=>{pagePicker.hidden=!pagePicker.hidden;displayPageLabel(cur
 pagePicker.onsubmit=async e=>{e.preventDefault();try{const number=folioMode.value==='folio'?(setStatus('Recherche du folio…'),await findFolio(folioInput.value)):Number(folioInput.value);await goToPage(number,{recordHistory:true})}catch(error){setStatus(error.message,true)}};folioCancel.onclick=()=>{pagePicker.hidden=true};
 backLink.onclick=()=>{const previous=historyStack.at(-1);if(previous)goToPage(previous.page,{restore:previous,back:true})};
 visibility.onchange=()=>{if(dirty&&!confirm('Abandonner les modifications non enregistrées ?')){visibility.value=visibility.value==='shared'?'personal':'shared';return}load()};
-function end(){if(saving)return;if(dirty&&!confirm('Fermer sans enregistrer ?'))return;clearTimeout(qualityTimer);clearTimeout(prefetchTimer);pageSerial++;cancelDetail();for(const task of renderTasks){try{task.cancel()}catch(_){}}for(const entry of pageCache.values())entry.canvas.width=entry.canvas.height=0;pageCache.clear();detailCanvas.width=detailCanvas.height=0;pdfCanvas.width=pdfCanvas.height=0;ink.width=ink.height=0;loadingTask?.destroy().catch(()=>{});backdrop._resizeCtl?.abort();backdrop.remove();document.body.classList.remove('ew-editing');onClose?.()}
+function end(){if(saving)return;if(dirty&&!confirm('Fermer sans enregistrer ?'))return;viewportObserver?.disconnect();clearTimeout(qualityTimer);clearTimeout(prefetchTimer);pageSerial++;cancelDetail();for(const task of renderTasks){try{task.cancel()}catch(_){}}for(const entry of pageCache.values())entry.canvas.width=entry.canvas.height=0;pageCache.clear();detailCanvas.width=detailCanvas.height=0;pdfCanvas.width=pdfCanvas.height=0;ink.width=ink.height=0;loadingTask?.destroy().catch(()=>{});backdrop._resizeCtl?.abort();backdrop.remove();document.body.classList.remove('ew-editing');onClose?.()}
 close.onclick=end;
 try{setStatus('Chargement du schéma…');loadingTask=window.pdfjsLib.getDocument(pdfData?{data:pdfData}:await docUrl(doc));pdf=await loadingTask.promise;if(!backdrop.isConnected)return;folioInput.max=String(pdf.numPages);if(annotationRows){rows=annotationRows}else{const r=await sb.from('annotations').select('*').eq('document_id',doc.id);if(r.error)throw r.error;rows=r.data||[]}page=clamp(Math.trunc(Number(initialPage))||1,1,pdf.numPages);if(readOnly){compare.hidden=!rows.some(r=>decode(r.content)?.length);await renderPage();selectMode('navigate');return}const catalog=catalogRows?{data:catalogRows}:await sb.from('electrical_symbols').select('id,slug,name,category,paths,active').eq('active',true).order('category').order('name');if(catalog.error){symbolCatalog=[...BUILTIN_SYMBOLS];setStatus('Symboles intégrés disponibles (connexion bibliothèque momentanément indisponible).')}
 else{const fromDb=catalog.data||[];symbolCatalog=[...fromDb.filter(x=>Array.isArray(x.paths)&&x.paths.length),...BUILTIN_SYMBOLS.filter(x=>!fromDb.some(y=>y.slug===x.slug))];}
