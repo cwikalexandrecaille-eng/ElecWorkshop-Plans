@@ -6,6 +6,7 @@
   "start_url": "/ElecWorkshop-Plans/",
   "scope": "/ElecWorkshop-Plans/",
   "display": "standalone",
+  "launch_handler": { "client_mode": "navigate-new" },
   "background_color": "#f7f8f9",
   "theme_color": "#f7f8f9",
   "orientation": "any",

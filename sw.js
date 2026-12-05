@@ -18,13 +18,12 @@ const localAssets = [
   "./icon.svg",
   "./icon-192.png",
   "./manifest.webmanifest",
-];
-const externalAssets = [
-  "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js",
-  "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js",
-  "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js",
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
+  "./supabase.min.js",
+  "./pdf.min.js",
+  "./pdf.worker.min.js",
+  "./qrcode.min.js",
+  "./pdf-lib.min.js",
+  "./jsQR.js",
 ];
 const localPaths = new Set(
   localAssets.map((asset) => new URL(asset, self.registration.scope).pathname),
@@ -39,7 +38,6 @@ self.addEventListener("install", (event) =>
           url.searchParams.set("ew-release", "__EW_BUILD__");
           return url.href;
         }),
-        ...externalAssets,
       ]);
       await self.skipWaiting();
     })(),
@@ -66,28 +64,25 @@ self.addEventListener("fetch", (event) => {
   const requestedRelease = url.searchParams.get("v") || url.searchParams.get("ew-release");
   // An older worker must not replace a new build's script with its own cached copy.
   if (local && !navigation && requestedRelease && requestedRelease !== release) return;
-  if (!navigation && !local && !externalAssets.includes(url.href)) return;
+  if (!navigation && !local) return;
   event.respondWith(
     (async () => {
       const cache = await caches.open(shellCache);
+      const key = navigation
+        ? new URL("index.html", self.registration.scope).href
+        : url.origin + url.pathname;
+      if (!navigation) {
+        const cached = await cache.match(key, { ignoreSearch: true });
+        if (cached) return cached;
+      }
       try {
         const response = await fetch(event.request, {
           signal: AbortSignal.timeout(6000),
         });
         if (!response.ok) throw Error("Ressource indisponible");
-        const key = navigation
-          ? new URL("index.html", self.registration.scope).href
-          : local
-            ? url.origin + url.pathname
-            : url.href;
-        await cache.put(key, response.clone()).catch(() => {});
+        if (!navigation) await cache.put(key, response.clone()).catch(() => {});
         return response;
       } catch (err) {
-        const key = navigation
-          ? new URL("index.html", self.registration.scope).href
-          : local
-            ? url.origin + url.pathname
-            : url.href;
         const cached = await cache.match(key, { ignoreSearch: true });
         if (cached) return cached;
         throw err;

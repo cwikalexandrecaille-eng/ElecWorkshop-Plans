@@ -95,6 +95,7 @@ function ewIcon(name,size=21){const p={
  cabinet:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18M9 10v3M15 10v3"/>',
  message:'<path d="M20 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.8-4A8.5 8.5 0 1 1 20 11.5z"/>',
  database:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',
+ scan:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M6 12h12"/><rect x="8" y="7" width="8" height="10" rx="1"/>',
  search:'<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>',
  arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',
  chevron:'<path d="m9 18 6-6-6-6"/>',
@@ -105,7 +106,22 @@ function ewIcon(name,size=21){const p={
  qr:'<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h2v2h-2zM20 14v3h-3M14 20h3m2 0h2"/>'
 };return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(p[name]||p.file)+'</svg>'}
 function buttonEvents(obj){Object.keys(obj).forEach(k=>$$(`[data-action="${k}"]`).forEach(b=>b.addEventListener('click',e=>obj[k](e,b))))}
-function publicUrl(c){return new URL('index.html?qr='+encodeURIComponent(c.public_token),location.href.split('?')[0]).href}
+function appLink(key,value){const url=new URL('./',location.href);url.searchParams.set(key,value);return url.href}
+function publicUrl(c){return appLink('qr',c.public_token)}
+function isUuid(value){return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value||'')}
+function standalone(){return window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}
+function openCabinet(c){selectedCabinet=c.id;renderCabinet()}
+function openAffair(id){
+ const affair=affairById(id);
+ if(!affair){render();alertBox('Ce chantier est indisponible pour ton compte.',true);return}
+ tab='home';render();renderSiteHome(id);
+}
+function showLink(id){
+ const url=appLink('chantier',id);
+ const m=modal('<h2>Lien du chantier</h2><label>Adresse du chantier <input readonly></label><div class="toolbar"><button id="copySiteLink">Copier le lien</button></div><p role="status"></p>');
+ const input=$('input',m);input.value=url;input.onclick=()=>input.select();
+ $('#copySiteLink',m).onclick=async()=>{try{await navigator.clipboard.writeText(url);$('p',m).textContent='Lien copié.'}catch{input.focus();input.select()}};
+}
 function publicPdfUrl(path){return sb.storage.from('plans-public').getPublicUrl(path).data.publicUrl}
 function cabinetById(id){return data.cabinets.find(x=>x.id===id)}
 function affairById(id){return data.affairs.find(x=>x.id===id)}
@@ -114,13 +130,13 @@ function affairName(id){return affairById(id)?.name||'Affaire'}
 function makeQr(container,text,size=180){container.innerHTML='';if(!window.QRCode){container.textContent='Service QR indisponible';return}new window.QRCode(container,{text,width:size,height:size,correctLevel:window.QRCode.CorrectLevel.M})}
 function downloads(name,blob){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name.replace(/[^a-z0-9._-]/gi,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function clientLogo(){return cfg.companyLogoUrl?`<img class="client-logo" src="${esc(cfg.companyLogoUrl)}" alt="Logo entreprise">`:`<h2>${esc(cfg.companyName||'Entreprise')}</h2>`}
-async function publicPage(token){sessionBar.innerHTML='';if(!sb){main('<section class="card error">Configuration Supabase manquante. Voir config.js.</section>');return}
+async function publicPage(token){sessionBar.innerHTML='';main('<section class="card" role="status">Chargement de la documentation…</section>');if(!sb){main('<section class="card error">Configuration Supabase manquante. Voir config.js.</section>');return}
  try{const res=await sb.rpc('public_cabinet',{p_token:token});if(res.error)throw res.error;const v=res.data;if(!v){main('<section class="card">QR code inconnu.</section>');return}
  const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWorkshop Plans</p></section><div style="text-align:center"><button data-action="login" class="secondary">Accès professionnel</button></div>`);
  $('#publicDocs').innerHTML=docs.length?docs.map((d,index)=>`<div class="item"><button type="button" data-public-pdf="${index}">Consulter ${esc(d.name)} — Rév. ${esc(d.revision)}</button><a class="btn secondary" target="_blank" rel="noopener" href="${esc(publicPdfUrl(d.path))}">Ouvrir / télécharger le PDF original</a></div>`).join(''):`<div class="empty"><h2>Documentation en préparation…</h2><p>La documentation de cette armoire n’est pas encore disponible à la consultation.</p><p>Nous vous invitons à réessayer ultérieurement.</p><p>Merci de votre compréhension.</p></div>`;
  $$('[data-public-pdf]').forEach(button=>button.onclick=async()=>{const d=docs[Number(button.dataset.publicPdf)];if(!d)return;button.disabled=true;try{await window.EW_PDF_EDITOR.open({document:{filename:d.name,revision:d.revision},user:{id:null},docUrl:async()=>publicPdfUrl(d.path),readOnly:true,annotationRows:[],catalogRows:[]})}catch(err){error(err)}finally{button.disabled=false}});
- buttonEvents({login:()=>{history.replaceState(null,'',location.pathname);showLogin()}})
- }catch(e){error(e)}}
+ buttonEvents({login:()=>{history.replaceState(null,'',location.pathname);if(currentUser)render();else showLogin()}})
+ }catch(e){main('<section class="card error">Documentation indisponible. Vérifie la connexion et réessaie.</section>');error(e)}}
 function showLogin(){sessionBar.innerHTML='';if(!sb){main('<section class="card error">Connexion à la base indisponible.</section>');return}
  main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWorkshop <span>Plans</span></strong></div><div class="ew-login-intro"><h1>Bienvenue</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWorkshop Plans</p></section></div>`);
  $('#ew-password-toggle').onclick=()=>{const x=$('#ew-login-pass');x.type=x.type==='password'?'text':'password'};
@@ -141,7 +157,14 @@ async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&
  try{await window.EW_OFFLINE?.remember({...profile,offline_cabinet_ids:data.cabinets.map(c=>c.id)})}catch(err){console.error('Stockage hors connexion indisponible',err)}
  window.EW_OFFLINE?.syncAll().catch(err=>console.error(err));
  window.EW_PUSH?.sync().catch(err=>console.error(err));
- const correctionId=new URL(location.href).searchParams.get('correction');
+ const params=new URL(location.href).searchParams,token=params.get('qr'),affairId=params.get('chantier');
+ if(token){
+  const cabinet=data.cabinets.find(c=>c.public_token===token);
+  if(cabinet)openCabinet(cabinet);else await publicPage(token);
+  return;
+ }
+ if(affairId){openAffair(affairId);return}
+ const correctionId=params.get('correction');
  if(correctionId)tab='notifications';
  render();
  if(correctionId)openCorrectionRequest(correctionId,true);
@@ -171,22 +194,27 @@ function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  const extra=isSiteView()?[]:[['reports','message','Signalements'],['notifications','bell','Notifications'],['backup','database','Sauvegardes'],...(canManageAccounts()?[['accounts','users','Utilisateurs']]:[])];
  if(isSiteView()&&!nav.some(item=>item[0]===tab)&&tab!=='offline')tab='home';
  const tabs=[...nav,...extra],selected=tabs.find(x=>x[0]===tab)||nav[0],notifCount=data.notifications.filter(n=>n.recipient_id===currentUser.id&&!n.is_read&&!notificationTreated(n)).length;
- main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav" aria-label="Navigation principale">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
+ main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav" aria-label="Navigation principale">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
  $$('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
+ $('#ew-search-open').onclick=openSearch;$('#ew-scan').onclick=openScanner;
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
  const pages={home:isSiteView()?renderSiteHome:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
-function renderSiteHome(){
+function renderSiteHome(affairId){
  const v=$('#view');
- v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE CHANTIER</small><h1>${data.affairs.length>1?'Mes chantiers':'Mon chantier'}</h1><p>Bonjour ${esc(profile.full_name)}. Retrouvez les schémas de vos chantiers et transmettez vos corrections.</p></div></div>${data.affairs.map(a=>`<section class="card"><h2>${esc(a.name)}</h2><p class="muted">${esc(data.clients.find(c=>c.id===a.client_id)?.name||'')}</p><div class="ew-list">${data.cabinets.filter(c=>c.affair_id===a.id).map(c=>`<button class="ew-recent" data-site-cabinet="${esc(c.id)}"><span class="ew-recent-icon">${ewIcon('cabinet',26)}</span><span class="ew-recent-main"><strong>${esc(c.name)}</strong><span>${data.documents.filter(d=>d.cabinet_id===c.id).length} schéma(s)</span></span>${ewIcon('chevron',20)}</button>`).join('')||'<p>Aucune armoire disponible pour le moment.</p>'}</div></section>`).join('')||'<section class="card"><h2>Aucun chantier attribué</h2><p>Votre responsable doit vous attribuer une affaire pour afficher ses schémas.</p></section>'}`;
- $$('[data-site-cabinet]',v).forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.siteCabinet;renderSiteCabinet()});
+ v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE CHANTIER</small><h1>${data.affairs.length>1?'Mes chantiers':'Mon chantier'}</h1><p>Bonjour ${esc(profile.full_name)}. Retrouvez les schémas de vos chantiers et transmettez vos corrections.</p></div></div>${data.affairs.filter(a=>!affairId||a.id===affairId).map(a=>`<section class="card"><h2>${esc(a.name)}</h2><p class="muted">${esc(data.clients.find(c=>c.id===a.client_id)?.name||'')}</p>${affairActions(a)}<div class="ew-list">${data.cabinets.filter(c=>c.affair_id===a.id).map(c=>`<button class="ew-recent" data-site-cabinet="${esc(c.id)}"><span class="ew-recent-icon">${ewIcon('cabinet',26)}</span><span class="ew-recent-main"><strong>${esc(c.name)}</strong><span>${data.documents.filter(d=>d.cabinet_id===c.id).length} schéma(s)</span></span>${ewIcon('chevron',20)}</button>`).join('')||'<p>Aucune armoire disponible pour le moment.</p>'}</div></section>`).join('')||'<section class="card"><h2>Aucun chantier attribué</h2><p>Votre responsable doit vous attribuer une affaire pour afficher ses schémas.</p></section>'}`;
+ bindAffairActions(v);
+ $$('[data-site-cabinet]',v).forEach(b=>b.onclick=()=>{const cabinet=cabinetById(b.dataset.siteCabinet);if(cabinet)openCabinet(cabinet)});
 }
 function renderSiteCabinet(){
  tab='home';render();
  const c=cabinetById(selectedCabinet);if(!c)return;
  const a=affairById(c.affair_id),v=$('#view'),docs=orderedDocuments(data.documents.filter(d=>d.cabinet_id===c.id));
- v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card"><h2>Schémas</h2>${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button>`:''}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
- $('#siteBack',v).onclick=()=>{tab='home';render()};
+ v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card"><h2>Schémas</h2>${a?affairActions(a):''}${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button><button class="secondary" data-site-annotation="${esc(d.id)}">+ Annotation</button>`:''}${personalDevice?`<button class="secondary" data-site-offline="${esc(d.id)}">Disponible hors connexion</button>`:''}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
+ $('#siteBack',v).onclick=()=>a?openAffair(a.id):render();
+ bindAffairActions(v);
+ $$('[data-site-offline]',v).forEach(b=>b.onclick=()=>downloadOffline(b,data.documents.find(d=>d.id===b.dataset.siteOffline)));
+ $$('[data-site-annotation]',v).forEach(b=>b.onclick=()=>openAnnotation(data.documents.find(d=>d.id===b.dataset.siteAnnotation)));
  $$('[data-site-view]',v).forEach(b=>b.onclick=()=>openCorrections(b.dataset.siteView,1));
  $$('[data-site-edit]',v).forEach(b=>b.onclick=async()=>{
   const d=data.documents.find(row=>row.id===b.dataset.siteEdit);if(!d||!canAccessDocument(d)||!hasPermission('annotate'))return;
@@ -218,6 +246,144 @@ function renderFolders(){const v=$('#view');v.innerHTML=`<div class="ew-screen-t
  }
 }
 function modal(html){const bg=document.createElement('div');bg.className='modal-bg';bg.innerHTML=`<div class="modal"><div class="row between"><b>ElecWorkshop Plans</b><button class="secondary" data-close>Fermer</button></div>${html}</div>`;document.body.appendChild(bg);bg.querySelector('[data-close]').onclick=()=>bg.remove();bg.addEventListener('click',e=>{if(e.target===bg)bg.remove()});return bg}
+function affairActions(a){
+ return `<div class="toolbar ew-affair-actions"><button type="button" class="secondary" data-site-link="${esc(a.id)}">Lien du chantier</button>${a.referent_id?`<button type="button" class="secondary" data-site-messages="${esc(a.id)}">${a.referent_id===currentUser.id?'Messages du chantier':'Écrire au référent'}</button>`:''}</div>`;
+}
+function bindAffairActions(container){
+ $$('[data-site-link]',container).forEach(button=>button.onclick=()=>showLink(button.dataset.siteLink));
+ $$('[data-site-messages]',container).forEach(button=>button.onclick=()=>openAffairMessages(affairById(button.dataset.siteMessages)));
+}
+function openAffairMessages(affair){
+ if(!affair?.referent_id)return;
+ const owner=currentUser.id,isReferent=owner===affair.referent_id;
+ const m=modal(`<h2>${esc(affair.name)}</h2><p>${isReferent?'Messages du chantier':'Conversation avec '+esc(data.profiles.find(p=>p.id===affair.referent_id)?.full_name||'le référent')}</p>
+ <label id="threadPicker" hidden>Correspondant <select id="threadParticipant"></select></label>
+ <div class="ew-site-messages" role="log" aria-label="Messages"></div>
+ <form><label for="siteMessage">Message</label><textarea id="siteMessage" maxlength="2000" rows="3" required></textarea><button type="submit">Envoyer</button></form>
+ <p class="muted" role="status">Chargement…</p>`);
+ const area=$('.ew-site-messages',m),form=$('form',m),picker=$('select',m),input=$('textarea',m),status=$('[role=status]',m),send=$('form button',m);
+ let rows=[],participant=isReferent?null:owner,request=0,renderedKey='';
+ if(isReferent){$('#threadPicker',m).hidden=false;form.hidden=true}
+ function renderMessages(){
+  const thread=rows.filter(row=>row.participant_id===participant).slice().reverse();
+  const key=participant+':'+thread.map(row=>row.id).join(',');
+  if(key===renderedKey)return;renderedKey=key;
+  area.innerHTML=thread.length?thread.map(row=>{
+   const name=row.sender_id===owner?'Moi':data.profiles.find(person=>person.id===row.sender_id)?.full_name||(isReferent?'Intervenant':'Référent');
+   return `<article class="${row.sender_id===owner?'is-mine':''}"><small>${esc(name)} · ${fmt(row.created_at)}</small><p>${esc(row.content)}</p></article>`;
+  }).join(''):'<p class="muted">Aucun message.</p>';
+  area.scrollTop=area.scrollHeight;
+  form.hidden=!participant;
+ }
+ async function refresh(){
+  const version=++request;
+  try{
+   const result=await sb.from('affair_messages').select('id,participant_id,sender_id,content,created_at')
+    .eq('affair_id',affair.id).order('created_at',{ascending:false}).order('id',{ascending:false}).range(0,199).abortSignal(AbortSignal.timeout(8000));
+   if(result.error)throw result.error;
+   if(version!==request||!m.isConnected||currentUser?.id!==owner)return;
+   rows=result.data||[];
+   if(isReferent){
+    const people=[...new Set(rows.map(row=>row.participant_id))];
+    if(!people.includes(participant))participant=people[0]||null;
+    picker.innerHTML=people.map((id,i)=>`<option value="${esc(id)}">${esc(data.profiles.find(p=>p.id===id)?.full_name||'Intervenant '+(i+1))}</option>`).join('');
+    picker.value=participant||'';
+   }
+   status.textContent='';renderMessages();
+  }catch(err){if(version===request)status.textContent=err.message||'Messages indisponibles.'}
+ }
+ picker.onchange=()=>{participant=picker.value;input.value='';renderMessages()};
+ form.onsubmit=async e=>{
+  e.preventDefault();const content=input.value.trim(),receiver=participant;
+  if(!receiver||!content||currentUser?.id!==owner)return;
+  send.disabled=picker.disabled=input.disabled=true;
+  try{
+   const result=await sb.from('affair_messages').insert({affair_id:affair.id,referent_id:affair.referent_id,participant_id:receiver,content});
+   if(result.error)throw result.error;
+   input.value='';await refresh();
+  }catch(err){status.textContent=err.message||'Le message n’a pas été envoyé.'}
+  finally{send.disabled=picker.disabled=input.disabled=false}
+ };
+ refresh();
+ const interval=setInterval(()=>{if(!m.isConnected||currentUser?.id!==owner){clearInterval(interval);m.remove();return}if(!document.hidden&&!send.disabled)refresh()},8000);
+}
+function openSearch(){
+ const m=modal('<h2>Rechercher</h2><label for="siteSearch">Plan, armoire ou chantier</label><input id="siteSearch" type="search" autocomplete="off"><div class="ew-list" id="siteSearchResults"></div>');
+ const input=$('input',m),list=$('#siteSearchResults',m);
+ const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const detail=a=>[data.clients.find(c=>c.id===a?.client_id)?.name,data.end_clients.find(c=>c.id===a?.end_client_id)?.name,a?.name].filter(Boolean).join(' · ');
+ const entries=[
+  ...data.affairs.map(a=>({type:'Chantier',label:a.name,context:detail(a),open:()=>openAffair(a.id)})),
+  ...data.cabinets.map(c=>({type:'Armoire',label:c.name,context:detail(affairById(c.affair_id)),open:()=>openCabinet(c)})),
+  ...orderedDocuments(data.documents.filter(canAccessDocument)).map(d=>{
+   const c=cabinetById(d.cabinet_id);
+   return {type:'Plan',label:d.filename,context:[c?.name,detail(affairById(c?.affair_id)),'Rév. '+d.revision].filter(Boolean).join(' · '),open:()=>isSiteView()?openCorrections(d.id,1):openDocument(d.id)};
+  }),
+ ];
+ function search(){
+  const query=normalize(input.value).trim().split(/\s+/).filter(Boolean);
+  const hits=query.length?entries.filter(entry=>query.every(term=>normalize(entry.label+' '+entry.context).includes(term))).slice(0,50):[];
+  list.innerHTML=hits.map(({type,label,context},i)=>`<button type="button" class="ew-recent" data-search-result="${i}"><span class="ew-recent-main"><small>${type}</small><strong>${esc(label)}</strong><span>${esc(context)}</span></span></button>`).join('')||(query.length?'<p class="muted">Aucun résultat.</p>':'');
+  $$('[data-search-result]',list).forEach(b=>b.onclick=()=>{m.remove();hits[Number(b.dataset.searchResult)].open()});
+ }
+ input.oninput=search;input.focus();
+}
+function parseAppQr(value){
+ try{
+  const url=new URL(value.trim()),root=new URL('./',location.href);
+  if(url.origin!==root.origin||![root.pathname,root.pathname+'index.html'].includes(url.pathname))return null;
+  const token=url.searchParams.get('qr'),affair=url.searchParams.get('chantier');
+  if(isUuid(token))return {token};
+  if(isUuid(affair))return {affair};
+ }catch{}
+ return null;
+}
+function openScanner(){
+ const m=modal('<h2>Scanner un QR code</h2><video class="ew-qr-camera" playsinline muted></video><p role="status">Autorise l’accès à l’appareil photo.</p><form><label for="scanLink">Ou coller le lien du QR</label><input id="scanLink" type="url" required><button>Ouvrir</button></form>');
+ const video=$('video',m),status=$('[role=status]',m),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const owner=currentUser.id;
+ let stream,frame,closed=false,last=0;
+ function stop(){
+  closed=true;cancelAnimationFrame(frame);stream?.getTracks().forEach(track=>track.stop());
+  video.srcObject=null;observer.disconnect();
+ }
+ const observer=new MutationObserver(()=>{if(!m.isConnected)stop()});
+ observer.observe(document.body,{childList:true});
+ function openLink(value){
+  const found=parseAppQr(value);
+  if(!found){status.textContent='QR code ElecWorkshop Plans attendu.';return false}
+  stop();m.remove();
+  if(currentUser?.id!==owner)return true;
+  if(found.affair)openAffair(found.affair);
+  else{
+   const cabinet=data.cabinets.find(c=>c.public_token===found.token);
+   if(cabinet)openCabinet(cabinet);else publicPage(found.token);
+  }
+  return true;
+ }
+ $('form',m).onsubmit=e=>{e.preventDefault();openLink($('input',m).value)};
+ function scan(now){
+  if(closed)return;
+  if(now-last>150&&video.readyState>=2){
+   last=now;const scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
+   canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+   ctx.drawImage(video,0,0,canvas.width,canvas.height);
+   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),result=window.jsQR(pixels.data,pixels.width,pixels.height);
+   if(result?.data&&openLink(result.data))return;
+  }
+  frame=requestAnimationFrame(scan);
+ }
+ (async()=>{
+  try{
+   if(!navigator.mediaDevices?.getUserMedia||!window.jsQR)throw Error('Caméra indisponible sur cet appareil.');
+   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+   if(closed||!m.isConnected){stream.getTracks().forEach(track=>track.stop());return}
+   video.srcObject=stream;await video.play();if(closed)return;
+   status.textContent='Place le QR code dans le cadre.';frame=requestAnimationFrame(scan);
+  }catch{stop();video.hidden=true;status.textContent='Caméra indisponible. Tu peux coller le lien du QR.'}
+ })();
+}
+
 function openCreateAffair(){if(!isCreator())return;let stage=0,model={client:'',end:'',year:String(new Date().getFullYear()),affair:'',referent:'',cabinets:['']};const m=modal('<div id="wizard"></div>');const w=$('#wizard',m);
  const stages=['Client','Client du client (facultatif)','Année','Affaire et référent','Armoires / coffrets','Confirmation'];
  const renderStep=()=>{w.innerHTML=`<h2>${stage+1}/6 — ${stages[stage]}</h2><div id="stepContent"></div><div class="toolbar" style="margin-top:16px"><button class="secondary" id="prev" ${stage===0?'disabled':''}>Retour</button><button id="next">${stage===5?'Créer les armoires':'Suivant'}</button></div>`;const content=$('#stepContent',w),opt=(arr,selected)=>arr.map(x=>`<option value="${esc(x.id)}" ${selected===x.id?'selected':''}>${esc(x.name)}</option>`).join('');
@@ -255,7 +421,12 @@ async function openAnnotationDetails(id,afterSaved){
   $('[data-view-annotation]',m).onclick=()=>openCorrections(d.id,note.page);
  }catch(err){error(err)}
 }
-function annotationRows(rows,filter){return rows.filter(n=>filter==='all'||(filter==='closed'?annotationTreated(n):!annotationTreated(n)))}
+function hasAnnotationContent(n){
+ if(!isDrawing(n))return Boolean(n.content?.trim());
+ try{const items=JSON.parse(n.content.slice('EW_DRAW_V1:'.length));return Array.isArray(items)&&items.length>0}catch{return false}
+}
+function isActiveAnnotation(n){return hasAnnotationContent(n)&&!annotationTreated(n)}
+function annotationRows(rows,filter){return rows.filter(n=>hasAnnotationContent(n)&&(filter==='all'||(filter==='closed'?annotationTreated(n):!annotationTreated(n))));}
 function annotationFilters(rows,filter){
  return `<div class="toolbar" role="group" aria-label="Filtrer les annotations">${[['open','À traiter'],['closed','Traitées'],['all','Toutes']].map(([value,label])=>`<button type="button" class="${value===filter?'':'secondary'}" data-note-filter="${value}" aria-pressed="${value===filter}">${label} (${annotationRows(rows,value).length})</button>`).join('')}</div>`;
 }
@@ -264,9 +435,9 @@ function renderCabinet(){if(isSiteView())return renderSiteCabinet();tab='folders
  container.innerHTML=`<div class="ew-breadcrumb"><button id="back">${ewIcon('home',17)}</button><span>${esc(cl?.name||'Client')}</span>${ewIcon('chevron',14)}<span>${esc(a?.year||'')}</span>${ewIcon('chevron',14)}<span>${esc(a?.name||'Affaire')}</span>${ewIcon('chevron',14)}<strong>${esc(c.name)}</strong></div>
  <div class="ew-cab-identity"><span class="ew-cab-avatar">${ewIcon('cabinet',44)}</span><span><h1>${esc(c.name)}</h1><p>Armoire électrique</p><small>Projet : ${esc(a?.name)} · Année : ${esc(a?.year)} · Client : ${esc(cl?.name)}</small><p>Référent · ${esc(data.profiles.find(p=>p.id===a?.referent_id&&p.active)?.full_name||'À affecter')}</p>${a&&isManager()?'<div class="toolbar"><button class="secondary" id="assignReferent">Affecter le référent</button><button class="secondary" id="cabinetOptions">Options</button></div>':''}</span></div>
  <section class="card" aria-label="Armoires de cette affaire"><h2>Armoires de cette affaire (${siblings.length})</h2><div class="toolbar">${siblings.map(item=>`<button type="button" class="secondary" data-affair-cabinet="${esc(item.id)}" ${item.id===c.id?'disabled aria-current="true"':''}>${esc(item.name)}</button>`).join('')}</div>${a&&isCreator()?'<div class="toolbar"><button type="button" id="addAffairCabinet">+ Ajouter une armoire à cette affaire</button></div>':''}</section>
- <section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button id="wmf">${ewIcon('download',27)}<strong>Exporter l'étiquette WMF</strong></button><div class="ew-label-secondary"><button class="secondary" id="svg">QR SVG</button><button class="secondary" id="png">PNG</button></div></div></section>
+ ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button id="wmf">${ewIcon('download',27)}<strong>Exporter l'étiquette WMF</strong></button><div class="ew-label-secondary"><button class="secondary" id="svg">Étiquette SVG</button><button class="secondary" id="png">PNG</button></div></div></section>
  <section class="ew-section ew-doc-section"><div class="ew-section-header"><h2>${ewIcon('file',22)} Documents</h2>${hasPermission('upload')?'<button id="upload">+ Ajouter un document</button>':''}</div><div class="ew-doc-list" id="cDocs"></div></section>
- <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>!annotationTreated(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button><button id="seeReports">${ewIcon('message',21)}<span>Signalements</span><small>${data.reports.filter(r=>r.cabinet_id===c.id).length}</small>${ewIcon('chevron',18)}</button></section><div class="ew-qr-extra"><div id="labelQr"></div></div>`;
+ <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>isActiveAnnotation(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button><button id="seeReports">${ewIcon('message',21)}<span>Signalements</span><small>${data.reports.filter(r=>r.cabinet_id===c.id).length}</small>${ewIcon('chevron',18)}</button></section><div class="ew-qr-extra"><div id="labelQr"></div></div>`;
  makeQr($('#qr'),publicUrl(c),154);makeQr($('#labelQr'),publicUrl(c),112);$('#publicLink').href=publicUrl(c);
  $('#back').onclick=renderFolders;$('#svg').onclick=()=>exportSvgQr(c);$('#wmf').onclick=()=>exportWmf(c);$('#png').onclick=()=>exportPng(c);
  if($('#addAffairCabinet'))$('#addAffairCabinet').onclick=()=>openAddCabinet(a);
@@ -298,6 +469,7 @@ function renderCabinet(){if(isSiteView())return renderSiteCabinet();tab='folders
   $('#trashAffair',m).onclick=()=>changeTrash('affair',a.id,a.name,true,()=>m.remove());
  };
  $('#seeAnnotations').onclick=()=>{tab='annotations';render()};$('#seeReports').onclick=()=>{tab='reports';render()};
+ bindAffairActions(container);
  $('#cDocs').innerHTML=docs.map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',31)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">Rév. ${esc(String(d.revision||'').toUpperCase())} · ${fmt(d.created_at)}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${nameOfStatus(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${isManager()&&d.status==='draft'?`<button data-publish="${d.id}">Publier</button>`:''}${isManager()?`<button class="secondary" data-trash="${d.id}">Supprimer</button>`:''}</div></div></div>`).join('')||'<p class="ew-empty">Aucun PDF pour le moment. Le QR code fonctionne déjà.</p>';
  $$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));$$('[data-publish]').forEach(b=>b.onclick=()=>publishDocument(b.dataset.publish));$$('[data-trash]').forEach(b=>b.onclick=()=>{const doc=docs.find(d=>d.id===b.dataset.trash);if(doc)changeTrash('document',doc.id,doc.filename,true,renderCabinet)})}
 function assignReferent(affair){
@@ -402,21 +574,19 @@ async function docUrl(d){if(d.status==='published'||d.status==='archived')return
 async function openDocument(id){const d=data.documents.find(x=>x.id===id);if(!d)return;try{const url=await docUrl(d),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a><button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">+ Annotation</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
  $('#editDrawing',m).onclick=async e=>{
   const button=e.currentTarget;button.disabled=true;
-  try{await window.EW_OFFLINE.onlineEditor(d,()=>{if(navigator.onLine)drawNotes(d,m)})}catch(err){error(err)}finally{button.disabled=false}
+  try{await window.EW_OFFLINE.onlineEditor(d,()=>{if(navigator.onLine&&m.isConnected)drawNotes(d,m)})}catch(err){error(err)}finally{button.disabled=false}
  };if($('#sendCorrections',m))$('#sendCorrections',m).onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{alertBox(await submitCorrectionRequest(d))}catch(err){error(err)}finally{button.disabled=false}};if($('#newAnnotation',m))$('#newAnnotation',m).onclick=()=>openAnnotation(d,m);if($('#newReport',m))$('#newReport',m).onclick=()=>openReport(d,m);$('#exportNotes',m).onclick=e=>exportAnnotated(e.currentTarget,d);drawNotes(d,m);
- if($('#downloadOffline',m))$('#downloadOffline',m).onclick=async e=>{
-  const button=e.currentTarget;button.disabled=true;button.textContent='Téléchargement…';
-  try{await window.EW_OFFLINE.prepare(d);button.textContent='Disponible hors connexion ✓'}catch(err){button.textContent='Disponible hors connexion';error(err)}finally{button.disabled=false}
- };
+ if($('#downloadOffline',m))$('#downloadOffline',m).onclick=e=>downloadOffline(e.currentTarget,d);
  if($('#trashOpenDocument',m))$('#trashOpenDocument',m).onclick=()=>changeTrash('document',d.id,d.filename,true,()=>m.remove());
  }catch(e){error(e)}}
 async function drawNotes(d,m,filter='open'){
  try{
   const r=await sb.from('annotations').select('*').eq('document_id',d.id).order('created_at',{ascending:false});if(r.error)throw r.error;
   const notes=r.data||[],area=$('#notesArea',m);if(!area||!m.isConnected)return;
+  data.annotations=[...data.annotations.filter(n=>n.document_id!==d.id),...notes];
   const draw=()=>{
    const visible=annotationRows(notes,filter);
-   area.innerHTML=`<h3>Annotations de cette révision</h3>${annotationFilters(notes,filter)}`+visible.map(n=>`<div class="note"><div class="row between"><b>Page ${n.page} · ${n.visibility==='shared'?'Partagée':n.visibility==='personal'?'Personnelle':esc(n.visibility)}</b><span class="pill">${esc(annotationStatusLabel(n))}</span></div>${isDrawing(n)?`<button class="secondary" data-annotation-review="${esc(n.id)}">${annotationRequest(n)?'Voir le suivi et les corrections':'Voir les corrections'}</button>`:`<p>${esc(n.content)}</p>`}<p class="small muted">${fmt(n.created_at)}</p>${isManager()&&!annotationTreated(n)&&n.status==='open'?`<button class="secondary" data-close-note="${n.id}">Marquer traitée</button>`:''}${hasPermission('send')&&(n.author_id===currentUser.id||hasPermission('review'))?`<button class="secondary" data-convert-note="${n.id}">Convertir en signalement</button>`:''}</div>`).join('');
+   area.innerHTML=`<h3>Annotations de cette révision</h3>${annotationFilters(notes,filter)}`+visible.map(n=>`<div class="note"><div class="row between"><b>Page ${n.page} · ${n.visibility==='shared'?'Partagée':n.visibility==='personal'?'Personnelle':esc(n.visibility)}</b><span class="pill">${esc(annotationStatusLabel(n))}</span></div>${isDrawing(n)?`<button class="secondary" data-annotation-review="${esc(n.id)}">${annotationRequest(n)?'Voir le suivi et les corrections':'Voir les corrections'}</button>`:`<p>${esc(n.content)}</p>`}<p class="small muted">${fmt(n.created_at)}</p>${isManager()&&!annotationTreated(n)&&n.status==='open'?`<button class="secondary" data-close-note="${n.id}">Marquer traitée</button>`:''}</div>`).join('');
    if(!visible.length)area.insertAdjacentHTML('beforeend',`<p class="muted">${filter==='closed'?'Aucune annotation traitée.':filter==='all'?'Aucune annotation pour le moment.':'Aucune annotation à traiter.'}</p>`);
    $$('[data-note-filter]',area).forEach(b=>b.onclick=()=>{filter=b.dataset.noteFilter;draw()});
    $$('[data-annotation-review]',area).forEach(b=>b.onclick=()=>openAnnotationDetails(notes.find(n=>n.id===b.dataset.annotationReview),()=>drawNotes(d,m,filter)));
@@ -429,12 +599,34 @@ async function drawNotes(d,m,filter='open'){
      draw();
     }catch(e){error(e)}finally{b.disabled=false}
    });
-   $$('[data-convert-note]',area).forEach(b=>b.onclick=()=>{const n=notes.find(x=>x.id===b.dataset.convertNote);if(n&&(n.author_id===currentUser.id||hasPermission('review')))openReport(d,m,n);else alert('Conversion réservée à l’auteur ou au référent')});
+
   };
   draw();
  }catch(e){error(e)}
 }
-function openAnnotation(d,parent){if(!hasPermission('annotate'))return;const m=modal(`<h2>Nouvelle annotation — ${esc(d.filename)}</h2><form id="annoForm"><label>Page</label><input type="number" min="1" value="1" id="annoPage" required><label>Commentaire</label><textarea id="annoText" required placeholder="Repère, erreur constatée, correction…"></textarea><label>Visibilité</label><select id="annoVisibility"><option value="personal">Personnelle</option><option value="shared">Partagée (alerte au référent)</option></select><button>Enregistrer l’annotation</button></form>`);$('#annoForm',m).onsubmit=async e=>{e.preventDefault();try{await add('annotations',{document_id:d.id,author_id:currentUser.id,page:+$('#annoPage',m).value,content:$('#annoText',m).value.trim(),visibility:$('#annoVisibility',m).value});m.remove();drawNotes(d,parent);alertBox('Annotation enregistrée')}catch(e){error(e)}}}
+async function downloadOffline(button,d){
+ if(!d)return;
+ button.disabled=true;
+ try{await window.EW_OFFLINE.prepare(d,message=>{button.textContent=message});button.textContent='Disponible hors connexion ✓'}
+ catch(err){button.textContent='Disponible hors connexion';error(err)}
+ finally{button.disabled=false}
+}
+function openAnnotation(d,parent,page=1,maxPage){
+ if(!d||!hasPermission('annotate')||!canAccessDocument(d))return;
+ const m=modal(`<h2>Nouvelle annotation — ${esc(d.filename)}</h2><form id="annoForm"><label for="annoPage">Page PDF</label><input type="number" min="1" ${maxPage?`max="${maxPage}"`:''} value="${page}" id="annoPage" required><label for="annoText">Commentaire</label><textarea id="annoText" required maxlength="2000" placeholder="Repère, erreur constatée, correction…"></textarea><label for="annoVisibility">Visibilité</label><select id="annoVisibility"><option value="personal">Personnelle</option><option value="shared">Partagée (alerte au référent)</option></select><button>Enregistrer l’annotation</button><p class="error" hidden></p></form>`);
+ if(document.body.classList.contains('ew-editing'))m.classList.add('ew-editor-dialog');
+ $('#annoForm',m).onsubmit=async e=>{
+  e.preventDefault();const button=$('form button',m),message=$('form .error',m),content=$('#annoText',m).value.trim();
+  if(!content){message.hidden=false;message.textContent='Ajoute un commentaire.';return}
+  button.disabled=true;message.hidden=true;
+  try{
+   if(!navigator.onLine)throw Error('Connexion requise pour enregistrer ce commentaire. Tu peux ajouter du texte sur le schéma avec l’outil Texte hors connexion.');
+   const note=await add('annotations',{document_id:d.id,author_id:currentUser.id,page:+$('#annoPage',m).value,content,visibility:$('#annoVisibility',m).value});
+   if(note)data.annotations=[note,...data.annotations.filter(n=>n.id!==note.id)];
+   m.remove();if(parent?.isConnected)drawNotes(d,parent);alertBox('Annotation enregistrée');
+  }catch(err){message.hidden=false;message.textContent=err.message}finally{button.disabled=false}
+ };
+}
 function openReport(d,parent,annotation=null){if(!hasPermission('send'))return;const affair=affairById(cabinetById(d.cabinet_id)?.affair_id),m=modal(`<h2>Signaler un problème</h2><form id="reportForm"><label>Titre</label><input id="reportTitle" required value="${esc(isDrawing(annotation)?'Corrections du schéma':annotation?'Annotation à traiter':'')}"><label>Description</label><textarea id="reportBody">${esc(isDrawing(annotation)?'':annotation?.content||'')}</textarea><label>Priorité</label><select id="priority"><option value="normal">Normale</option><option value="important">Importante</option><option value="urgent">Urgente</option></select><p class="muted small">Destinataire automatique : référent de l'affaire ${esc(affair?.name)}</p><button>Envoyer au référent</button></form>`);$('#reportForm',m).onsubmit=async e=>{e.preventDefault();try{await add('reports',{cabinet_id:d.cabinet_id,document_id:d.id,annotation_id:annotation?.id||null,author_id:currentUser.id,referent_id:affair?.referent_id||null,title:$('#reportTitle',m).value,body:$('#reportBody',m).value,priority:$('#priority',m).value});m.remove();await refresh();alertBox('Signalement créé dans le logiciel. E-mail et push à configurer séparément.')}catch(e){error(e)}}}
 async function publishDocument(id){const d=data.documents.find(x=>x.id===id);if(!d||!isManager())return;if(!confirm(`Publier officiellement « ${d.filename} » ?`))return;try{const src=await sb.storage.from('plans-drafts').download(d.storage_path);if(src.error)throw src.error;const target=`${d.cabinet_id}/${d.id}.pdf`;const up=await sb.storage.from('plans-public').upload(target,src.data,{contentType:'application/pdf',upsert:false});if(up.error)throw up.error;const r=await sb.rpc('publish_document',{p_id:d.id,p_public_path:target});if(r.error)throw r.error;await refresh();selectedCabinet=d.cabinet_id;renderCabinet();alertBox('Révision publiée. Accessible depuis le QR code.')}catch(e){error(e)}}
 const recycleDay=24*60*60*1000;
@@ -479,7 +671,7 @@ function renderReports(){const v=$('#view');v.innerHTML=`<section class="card"><
 const correctionStatuses={unseen:'Pas encore vu',progress:'En cours',done:'Réalisé'};
 async function submitCorrectionRequest(d){
  const result=await sb.rpc('submit_corrections',{p_document_id:d.id});
- if(result.error)throw result.error;
+ if(result.error){if(/aucune correction/i.test(result.error.message))throw Error('Aucune correction partagée à envoyer.');throw result.error}
  return result.data?'Corrections envoyées au référent.':'Ces corrections ont déjà été envoyées.'
 }
 function correctionAuthor(request){return request?.author_name||data.profiles.find(p=>p.id===request?.author_id)?.full_name||''}
@@ -587,28 +779,71 @@ function renderNotifications(filter=notificationFilter){
  })
 }
 function renderBackup(){const v=$('#view');v.innerHTML=`<section class="card"><h2>Sauvegarde de vos données</h2><p>Export JSON de vos projets, armoires, documents (métadonnées), annotations et signalements. Les fichiers PDF doivent être sauvegardés séparément.</p><button id="backupExport">Exporter les données JSON</button><p class="warning">L'import doit être contrôlé : une restauration automatique de données partagées peut écraser les informations d'autres utilisateurs. La V1 fournit un import de vérification sans écriture en base.</p><label>Vérifier une sauvegarde JSON</label><input type="file" id="backupImport" accept="application/json,.json"><pre id="backupInfo" class="muted"></pre></section>`;$('#backupExport').onclick=()=>downloads('elecworkshop-sauvegarde-'+new Date().toISOString().slice(0,10)+'.json',new Blob([JSON.stringify({version:1,exported_at:new Date().toISOString(),data},null,2)],{type:'application/json'}));$('#backupImport').onchange=async e=>{try{const f=e.target.files[0],x=JSON.parse(await f.text());if(x.version!==1||!x.data?.cabinets)throw Error('Fichier incompatible');$('#backupInfo').textContent=`Sauvegarde valide : ${x.data.affairs?.length||0} affaires, ${x.data.cabinets?.length||0} armoires. Restauration non appliquée.`}catch(e){error(e)}}}
-function qrModules(c){const div=document.createElement('div');div.style.cssText='position:absolute;left:-9999px;top:-9999px';document.body.appendChild(div);makeQr(div,publicUrl(c),330);const canvas=$('canvas',div);if(!canvas){div.remove();throw Error('Génération QR indisponible')}const ctx=canvas.getContext('2d'),size=canvas.width,img=ctx.getImageData(0,0,size,size),n=Math.round(size/10);const moduleCount=(()=>{for(let i=21;i<=177;i+=4){if(size%i===0)return i}return 33})(); // replaced by sampling with robust finder below
- // Find transitions on first row of finder (7 dark modules plus quiet edges). QRCode draws QR without quiet zone.
- let count=0,prev=null;for(let x=0;x<size;x++){let idx=(Math.floor(size/2)*size+x)*4,v=img.data[idx]<128;if(v!==prev){count++;prev=v}};
- div.remove();return {canvas,size,img};}
-function exportPng(c){const canvas=document.createElement('canvas');canvas.width=856;canvas.height=540;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,856,540);const node=document.createElement('div');node.style.cssText='position:absolute;left:-9999px';document.body.append(node);makeQr(node,publicUrl(c),370);const qr=$('canvas',node);ctx.drawImage(qr,45,85,370,370);ctx.fillStyle='#111';ctx.textAlign='center';ctx.font='bold 43px Arial';const parts=c.name.match(/.{1,14}/g)||[c.name];parts.slice(0,3).forEach((s,i)=>ctx.fillText(s,615,245+i*55));node.remove();canvas.toBlob(b=>downloads(c.name+'.png',b),'image/png')}
-function exportSvgQr(c){const node=document.createElement('div');node.style.cssText='position:absolute;left:-9999px';document.body.append(node);makeQr(node,publicUrl(c),300);const canvas=$('canvas',node);const dataUrl=canvas.toDataURL('image/png');const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="85.6mm" height="54mm" viewBox="0 0 856 540"><rect width="856" height="540" fill="white"/><image x="45" y="90" width="360" height="360" href="${dataUrl}"/><text x="625" y="275" text-anchor="middle" font-family="Arial" font-size="40" font-weight="bold">${esc(c.name)}</text></svg>`;node.remove();downloads(c.name+'.svg',new Blob([svg],{type:'image/svg+xml'}))}
+function qrMatrix(c){
+ if(!window.QRCode)throw Error('Génération QR indisponible.');
+ const generator=new window.QRCode(document.createElement('div'),{width:128,height:128,correctLevel:window.QRCode.CorrectLevel.M});
+ generator.makeCode(publicUrl(c));
+ const code=generator._oQRCode;
+ if(!code?.modules?.length)throw Error('Génération QR indisponible.');
+ return code.modules;
+}
+function qrLabel(c){
+ const matrix=qrMatrix(c),size=matrix.length,step=Math.floor(348/(size+8)),x=228-Math.floor(size*step/2),y=270-Math.floor(size*step/2);
+ const blocks=[];
+ matrix.forEach((row,j)=>row.forEach((black,i)=>{if(black)blocks.push([x+i*step,y+j*step,step,step])}));
+ const words=Array.from(c.name||'Armoire');
+ const name=Array.from({length:Math.min(3,Math.ceil(words.length/18))},(_,i)=>words.slice(i*18,(i+1)*18).join(''));
+ if(words.length>54)name[2]=name[2].slice(0,-1)+'…';
+ return {blocks,name};
+}
+function exportPng(c){
+ try{
+  const {blocks,name}=qrLabel(c),canvas=document.createElement('canvas');
+  canvas.width=856;canvas.height=540;const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,856,540);
+  ctx.strokeStyle='#c9cdd0';ctx.lineWidth=2;ctx.strokeRect(12,12,832,516);
+  ctx.fillStyle='#252a2e';ctx.fillRect(418,12,426,516);
+  ctx.fillStyle='#111';blocks.forEach(block=>ctx.fillRect(...block));
+  ctx.fillStyle='#fff';ctx.font='bold 20px Arial';ctx.fillText('ELECWORKSHOP PLANS',456,76);
+  ctx.fillStyle='#aeb5bc';ctx.fillRect(456,98,36,3);
+  ctx.fillStyle='#fff';ctx.font='bold 44px Arial';name.forEach((part,i)=>ctx.fillText(part,456,211+i*53,342));
+  ctx.font='23px Arial';ctx.fillText('Scanner pour ouvrir les schémas',456,470,340);
+  canvas.toBlob(blob=>{if(blob)downloads(c.name+'.png',blob)},'image/png');
+ }catch(err){error(err)}
+}
+function exportSvgQr(c){
+ try{
+  const {blocks,name}=qrLabel(c);
+  const qr=blocks.map(([x,y,d])=>`M${x} ${y}h${d}v${d}h-${d}z`).join('');
+  const measure=document.createElement('canvas').getContext('2d');measure.font='bold 44px Arial';
+  const title=name.map((part,i)=>{
+   const size=Math.min(44,Math.floor(44*342/Math.max(1,measure.measureText(part).width)));
+   return `<text x="456" y="${211+i*53}" fill="white" font-size="${size}" font-weight="bold">${esc(part)}</text>`;
+  }).join('');
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="85.6mm" height="54mm" viewBox="0 0 856 540" font-family="Arial,sans-serif"><rect width="856" height="540" fill="white"/><rect x="12" y="12" width="832" height="516" fill="none" stroke="#c9cdd0" stroke-width="2"/><rect x="418" y="12" width="426" height="516" fill="#252a2e"/><path d="${qr}" fill="#111" shape-rendering="crispEdges"/><text x="456" y="76" fill="white" font-size="20" font-weight="bold">ELECWORKSHOP PLANS</text><rect x="456" y="98" width="36" height="3" fill="#aeb5bc"/>${title}<text x="456" y="470" fill="white" font-size="23">Scanner pour ouvrir les schémas</text></svg>`;
+  downloads(c.name+'.svg',new Blob([svg],{type:'image/svg+xml'}));
+ }catch(err){error(err)}
+}
 // Placeable Windows Metafile (WMF), vector rectangles for QR modules, Windows TextOut.
 // No external converter; importer behavior must be checked in Murrplastik MP.
-function exportWmf(c){try{const qrdiv=document.createElement('div');qrdiv.style.cssText='position:absolute;left:-9999px';document.body.append(qrdiv);makeQr(qrdiv,publicUrl(c),256);const canvas=$('canvas',qrdiv),im=canvas.getContext('2d').getImageData(0,0,256,256).data;qrdiv.remove();
+function exportWmf(c){try{const {blocks,name}=qrLabel(c);
  const records=[];const record=(fn,params)=>{const bytes=6+params.length*2,b=new Uint8Array(bytes),v=new DataView(b.buffer);v.setUint32(0,bytes/2,true);v.setUint16(4,fn,true);params.forEach((x,i)=>v.setUint16(6+i*2,x&65535,true));records.push(b)};
- const words32=v=>[v&65535,(v>>>16)&65535];
+
  // MM_ANISOTROPIC + text background transparent, black text, white/black pens and brushes.
  record(0x0103,[8]);record(0x020B,[0,0]);record(0x020C,[540,856]);record(0x0102,[1]);
  record(0x02FA,[0,1,0,0,0]);record(0x012D,[0]);record(0x02FC,[0,0xffff,0x00ff,0]);record(0x012D,[1]);
  const rectangle=(l,t,r,b)=>record(0x041B,[b,r,t,l]);rectangle(0,0,856,540);
  // Use a black solid brush, module mapping from sampling pixel centers.
  record(0x02FC,[0,0,0,0]);record(0x012D,[2]);
- // QR generator has no quiet zone; sample at 1px resolution as run-length rectangles.
- for(let y=0;y<256;y++){let start=-1;for(let x=0;x<=256;x++){const black=x<256&&im[(y*256+x)*4]<100;if(black&&start<0)start=x;if(!black&&start>=0){rectangle(50+Math.round(start*1.48),80+Math.round(y*1.48),50+Math.round(x*1.48),80+Math.round((y+1)*1.48));start=-1}}}
- // TextOut: x,y are last words. Create font (CreateFontIndirect) would need LOGFONT. Export text using Unicode-independent ASCII fallback.
- const label=c.name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'?').slice(0,32);
- const txt=[...new TextEncoder().encode(label)];while(txt.length%2)txt.push(0);const textWords=[];for(let i=0;i<txt.length;i+=2)textWords.push(txt[i]|(txt[i+1]<<8));record(0x0521,[label.length,...textWords,250,485]);
+ blocks.forEach(([x,y,w,h])=>rectangle(x,y,x+w,y+h));
+ rectangle(416,60,419,480);rectangle(455,96,490,100);
+ function textOut(text,x,y){
+  const label=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'?');
+  const bytes=[...new TextEncoder().encode(label)];if(bytes.length%2)bytes.push(0);
+  const words=[];for(let i=0;i<bytes.length;i+=2)words.push(bytes[i]|(bytes[i+1]<<8));
+  record(0x0521,[label.length,...words,y,x]);
+ }
+ textOut('ELECWORKSHOP PLANS',455,72);name.forEach((line,i)=>textOut(line,455,212+i*53));textOut('Scanner pour ouvrir les schemas',455,460);
  record(0x0000,[]);
  const size=records.reduce((s,r)=>s+r.length,0),buf=new Uint8Array(22+18+size),dv=new DataView(buf.buffer);
  dv.setUint32(0,0x9ac6cdd7,true);dv.setUint16(4,0,true);dv.setInt16(6,0,true);dv.setInt16(8,0,true);dv.setInt16(10,856,true);dv.setInt16(12,540,true);dv.setUint16(14,254,true);dv.setUint32(16,0,true);
@@ -668,22 +903,23 @@ function updateOfflineScreen(){
 async function init(){if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
  window.EW_OFFLINE.init({
   client:sb,canAccessDocument,canManageSymbols:()=>isManager(),manageSymbols:manageSymbolLibrary,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),canSend:()=>hasPermission('send'),
-  report:error,submit:submitCorrectionRequest,
+  report:error,submit:submitCorrectionRequest,isActiveAnnotation,annotate:(d,page,max)=>openAnnotation(d,null,page,max),
   openOnline:async id=>{await loadAll();await openDocument(id)},
   back:async()=>{tab='account';await signedIn()},
   signOut:async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}
  });
  window.addEventListener('ew-offline-change',updateOfflineScreen);
  window.EW_PUSH?.init({client:sb,getUser:()=>currentUser,isPersonal:()=>personalDevice});
- const token=new URL(location.href).searchParams.get('qr');if(token){await publicPage(token);return}if(!navigator.onLine){
-  if(!await offlineStart())showLogin();
+ const token=new URL(location.href).searchParams.get('qr');if(token&&!standalone()){await publicPage(token);return}
+ if(!navigator.onLine){
+  if(!await offlineStart()){if(token)await publicPage(token);else showLogin()}
  }else{
   let expectedUser;
   try{
    const s=await authRequest(sb.auth.getSession());
    if(s.error)throw s.error;
    expectedUser=s.data.session?.user?.id;
-   if(s.data.session)await signedIn();else showLogin();
+   if(s.data.session)await signedIn();else if(token)await publicPage(token);else showLogin();
   }catch(err){
    if(!connectionError(err)||!await offlineStart(expectedUser))throw err;
   }
@@ -692,7 +928,10 @@ async function init(){if(!sb){main('<section class="card"><h1>Configuration requ
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkInactivity()});
  window.addEventListener('pageshow',checkInactivity);
  setInterval(refreshNotificationList,30000);document.addEventListener('visibilitychange',refreshNotificationList);
- window.addEventListener('online',()=>{if(currentUser)alertBox('Connexion Internet retrouvée. Les corrections en attente seront vérifiées avant synchronisation.')})
+ window.addEventListener('online',()=>{
+  updateOfflineScreen();
+  if(currentUser)alertBox('Connexion Internet retrouvée. Les corrections en attente seront vérifiées avant synchronisation.')
+ })
 }
 init().catch(error);
 })();

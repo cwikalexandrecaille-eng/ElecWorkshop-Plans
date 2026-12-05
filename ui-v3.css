@@ -220,3 +220,13 @@ body .modal button{font-size:13px!important}
 .ew-device-choice{display:flex;align-items:flex-start;gap:9px;line-height:1.45}
 .ew-device-choice input[type=checkbox]{width:20px;height:20px;flex:none;margin:1px 0 0}
 .ew-device-help{display:block;font-size:12px;line-height:1.5;color:#737981;margin:6px 0 12px}
+
+.ew-affair-actions{margin-block:8px 14px}
+.ew-qr-camera{display:block;width:100%;max-height:46dvh;object-fit:contain;background:#202428;border-radius:12px}
+.ew-qr-camera[hidden],.ew-site-messages~form[hidden],#threadPicker[hidden]{display:none}
+.ew-site-messages{display:flex;flex-direction:column;gap:8px;max-height:42dvh;overflow:auto;padding:8px 2px}
+.ew-site-messages article{align-self:flex-start;max-width:90%;padding:8px 12px;border:1px solid #dfe3e6;border-radius:12px;background:#fff}
+.ew-site-messages article.is-mine{align-self:flex-end;background:#eef0f2}
+.ew-site-messages article p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ew-editor-dialog{z-index:100020!important}
+#siteSearch,#scanLink,#siteMessage{font-size:16px}

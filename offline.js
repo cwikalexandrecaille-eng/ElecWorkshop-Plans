@@ -179,46 +179,27 @@
   async function offlineShell() {
     if (!("serviceWorker" in navigator) || !("caches" in window))
       throw Error("Ce navigateur ne permet pas le mode hors connexion.");
-    let timer;
-    try {
-      await Promise.race([
-        navigator.serviceWorker.ready,
-        new Promise((_, reject) => {
-          timer = setTimeout(
-            () =>
-              reject(
-                Error(
-                  "La préparation hors connexion est indisponible. Ferme puis rouvre l’application et réessaie.",
-                ),
-              ),
-            20000,
-          );
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
     const deadline = Date.now() + 20000;
+    const cacheName = "ew-shell-offline-__EW_BUILD__";
+    const root = new URL("./", location.href);
+    const required = ["index.html", "offline.js", "pdf.min.js", "pdf.worker.min.js"];
     while (Date.now() < deadline) {
-      const cache = await caches.open("ew-shell-offline-__EW_BUILD__");
-      if (
-        await cache.match(
-          new URL("offline.js", location.href.split("?")[0]).href,
-          { ignoreSearch: true },
-        )
-      )
-        return;
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      if (navigator.serviceWorker.controller && await caches.has(cacheName)) {
+        const cache = await caches.open(cacheName);
+        if ((await Promise.all(required.map(asset =>
+          cache.match(new URL(asset, root), { ignoreSearch: true })
+        ))).every(Boolean)) return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 300));
     }
-    throw Error(
-      "L’application se prépare pour le mode hors connexion. Ferme-la puis rouvre-la avant de réessayer.",
-    );
+    throw Error("Le téléchargement de l’application a échoué. Vérifie ta connexion et réessaie.");
   }
-  async function prepare(document) {
+  async function prepare(document, progress = () => {}) {
     if (!allowed())
       throw Error(
         "Choisis un appareil personnel pour télécharger tes schémas.",
       );
+    progress("Préparation du mode hors connexion…");
     await offlineShell();
     const snapshot = await rpc("offline_snapshot", { p_document: document.id });
     const existing = await read("documents", key(document.id));
@@ -226,17 +207,15 @@
       throw Error(
         "Synchronise les corrections en attente avant de télécharger à nouveau ce schéma.",
       );
+    progress("Téléchargement du PDF…");
     const response = await fetch(await options.docUrl(snapshot.document), {
       signal: AbortSignal.timeout(60000),
     });
     if (!response.ok) throw Error("Le PDF n’a pas pu être téléchargé.");
     const blob = await response.blob();
     if (!blob.size) throw Error("Le PDF téléchargé est vide.");
-    let catalog = [];
-    const symbols = await options.client
-      .from("electrical_symbols")
-      .select("id,slug,name,category,paths,active");
-    if (!symbols.error) catalog = symbols.data || [];
+    progress("Enregistrement sur cet appareil…");
+    const catalog = await fetchCatalog();
     const record = await change("documents", key(document.id), (current) => {
       if (current?.pending.length)
         throw Error(
@@ -250,7 +229,7 @@
         rows: snapshot.rows,
         acceptedRevision: snapshot.current?.id || null,
         pending: [],
-        catalog,
+        catalog: catalog || existing?.catalog || [],
         downloadedAt: Date.now(),
         issue: null,
       };
@@ -258,6 +237,20 @@
     navigator.storage?.persist?.().catch(() => {});
     notify();
     return record;
+  }
+  async function fetchCatalog() {
+    try {
+      const result = await options.client.from("electrical_symbols")
+        .select("id,slug,name,category,paths,active").abortSignal(AbortSignal.timeout(5000));
+      if (!result.error) return result.data || [];
+    } catch (_) { /* The integrated library remains available. */ }
+  }
+  function editorActions(document, readOnly) {
+    return {
+      isActiveAnnotation: options.isActiveAnnotation,
+      onAnnotation: !readOnly && options.canAnnotate() && options.annotate
+        ? (page, max) => options.annotate(document, page, max) : undefined,
+    };
   }
   async function onlineEditor(
     document,
@@ -277,6 +270,7 @@
     const snapshot = await rpc("offline_snapshot", { p_document: document.id });
     let revision = snapshot.current?.id || null;
     await window.EW_PDF_EDITOR.open({
+      ...editorActions(document, readOnly),
       sb: options.client,
       document: snapshot.document,
       user: user(),
@@ -474,7 +468,7 @@
       };
     });
     notify();
-    await synchronized(document.id);
+    synchronized(document.id).catch(console.error);
     const saved = await read("documents", recordKey);
     return editorState(saved);
   }
@@ -482,7 +476,10 @@
     if (syncing || !allowed() || !navigator.onLine) return;
     syncing = true;
     try {
-      const identity = await options.client.auth.getUser();
+      const identity = await Promise.race([
+        options.client.auth.getUser(),
+        new Promise(resolve => setTimeout(() => resolve({error: true}), 8000)),
+      ]);
       if (identity.error || identity.data.user?.id !== user()?.id) return;
       for (const record of await documents()) {
         if (record.pending.length) await synchronized(record.document.id);
@@ -568,18 +565,9 @@
       await change("documents", latest.key, current =>
         current && current.owner === owner ? { ...current, catalog: rows } : current);
     };
-    if (navigator.onLine) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
-      try {
-        const result = await options.client.from("electrical_symbols")
-          .select("id,slug,name,category,paths,active").abortSignal(controller.signal);
-        if (!result.error) await keepCatalog(result.data || []);
-      } catch (_) { /* Keep the downloaded library if the connection fails. */ }
-      finally { clearTimeout(timeout); }
-    }
     if (user()?.id !== owner) throw Error("Reconnecte-toi pour ouvrir ce schéma.");
     await window.EW_PDF_EDITOR.open({
+      ...editorActions(document, readOnly),
       sb: options.client,
       document: latest.document,
       user: user(),
@@ -587,7 +575,12 @@
       pdfData: await latest.blob.arrayBuffer(),
       annotationRows: viewRows || overlay(latest),
       initialPage,
-      catalogRows: catalog,
+      catalogRows: catalog || [],
+      refreshCatalog: navigator.onLine ? async () => {
+        const rows = await fetchCatalog();
+        if (rows) await keepCatalog(rows);
+        return rows;
+      } : undefined,
       refreshAnnotations:
         !readOnly && !viewRows
           ? async () => editorState(await getRecord(document))
@@ -617,7 +610,10 @@
       },
     });
     notify();
-    if (!viewRows) refresh(document).catch(console.error);
+    if (!viewRows) {
+      refresh(document).catch(console.error);
+      if (latest.pending.length) synchronized(document.id).catch(console.error);
+    }
   }
   async function remove(record) {
     if (record.pending.length)
@@ -725,8 +721,8 @@
     list.dataset.offlineList = "true";
     list.className = "card";
     container.append(title, status, button("Synchroniser", syncAll), list);
-    if (navigator.onLine)
-      container.append(button("Retour à mon compte", options.back));
+    if (navigator.onLine) container.append(button("Retour à mon compte", options.back));
+    if (location.search && navigator.onLine) container.append(button("Ouvrir le lien", () => location.reload()));
     container.append(button("Déconnexion", options.signOut));
     if (!records.length) {
       const empty = document.createElement("p");

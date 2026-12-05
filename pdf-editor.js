@@ -1,10 +1,10 @@
 (()=>{
 'use strict';
-const PREFIX='EW_DRAW_V1:', clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
+const PREFIX='EW_DRAW_V1:', MIN_ZOOM=.5, clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 const E=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e};
 const BUILTIN_SYMBOLS=[{"id":"builtin:disjoncteur","slug":"disjoncteur","name":"Disjoncteur 1P","category":"Protection","paths":[["r",0.485,0.035,0.03,0.03],["l",0.5,0.065,0.5,0.18],["l",0.48,0.16,0.52,0.2],["l",0.52,0.16,0.48,0.2],["l",0.425,0.235,0.5,0.43],["l",0.5,0.43,0.5,0.61],["l",0.5,0.61,0.553,0.61],["l",0.553,0.61,0.553,0.685],["l",0.553,0.685,0.5,0.685],["b",0.5,0.685,0.594,0.685,0.594,0.78,0.5,0.78],["l",0.5,0.78,0.5,0.935],["r",0.485,0.935,0.03,0.03]],"active":true},{"id":"builtin:disjoncteur-1pn","slug":"disjoncteur-1pn","name":"Disjoncteur 1P + N","category":"Protection","paths":[["r",0.325,0.035,0.03,0.03],["l",0.34,0.065,0.34,0.18],["l",0.32,0.16,0.36,0.2],["l",0.36,0.16,0.32,0.2],["l",0.265,0.235,0.34,0.43],["l",0.34,0.43,0.34,0.61],["r",0.325,0.935,0.03,0.03],["r",0.645,0.035,0.03,0.03],["l",0.66,0.065,0.66,0.18],["l",0.64,0.16,0.68,0.2],["l",0.68,0.16,0.64,0.2],["l",0.585,0.235,0.66,0.43],["l",0.66,0.43,0.66,0.61],["l",0.66,0.61,0.713,0.61],["l",0.713,0.61,0.713,0.685],["l",0.713,0.685,0.66,0.685],["b",0.66,0.685,0.754,0.685,0.754,0.78,0.66,0.78],["l",0.66,0.78,0.66,0.935],["r",0.645,0.935,0.03,0.03],["d",0.26,0.365,0.715,0.365],["l",0.34,0.61,0.34,0.935]],"active":true},{"id":"builtin:disjoncteur-2p","slug":"disjoncteur-2p","name":"Disjoncteur 2P","category":"Protection","paths":[["r",0.325,0.035,0.03,0.03],["l",0.34,0.065,0.34,0.18],["l",0.32,0.16,0.36,0.2],["l",0.36,0.16,0.32,0.2],["l",0.265,0.235,0.34,0.43],["l",0.34,0.43,0.34,0.61],["l",0.34,0.61,0.393,0.61],["l",0.393,0.61,0.393,0.685],["l",0.393,0.685,0.34,0.685],["b",0.34,0.685,0.434,0.685,0.434,0.78,0.34,0.78],["l",0.34,0.78,0.34,0.935],["r",0.325,0.935,0.03,0.03],["r",0.645,0.035,0.03,0.03],["l",0.66,0.065,0.66,0.18],["l",0.64,0.16,0.68,0.2],["l",0.68,0.16,0.64,0.2],["l",0.585,0.235,0.66,0.43],["l",0.66,0.43,0.66,0.61],["l",0.66,0.61,0.713,0.61],["l",0.713,0.61,0.713,0.685],["l",0.713,0.685,0.66,0.685],["b",0.66,0.685,0.754,0.685,0.754,0.78,0.66,0.78],["l",0.66,0.78,0.66,0.935],["r",0.645,0.935,0.03,0.03],["d",0.26,0.365,0.715,0.365]],"active":true},{"id":"builtin:disjoncteur-diff-2p","slug":"disjoncteur-diff-2p","name":"Disjoncteur différentiel 2P","category":"Protection","paths":[["r",0.325,0.035,0.03,0.03],["l",0.34,0.065,0.34,0.18],["l",0.32,0.16,0.36,0.2],["l",0.36,0.16,0.32,0.2],["l",0.265,0.235,0.34,0.43],["l",0.34,0.43,0.34,0.61],["l",0.34,0.61,0.393,0.61],["l",0.393,0.61,0.393,0.685],["l",0.393,0.685,0.34,0.685],["b",0.34,0.685,0.434,0.685,0.434,0.78,0.34,0.78],["l",0.34,0.78,0.34,0.935],["r",0.325,0.935,0.03,0.03],["r",0.645,0.035,0.03,0.03],["l",0.66,0.065,0.66,0.18],["l",0.64,0.16,0.68,0.2],["l",0.68,0.16,0.64,0.2],["l",0.585,0.235,0.66,0.43],["l",0.66,0.43,0.66,0.61],["l",0.66,0.61,0.713,0.61],["l",0.713,0.61,0.713,0.685],["l",0.713,0.685,0.66,0.685],["b",0.66,0.685,0.754,0.685,0.754,0.78,0.66,0.78],["l",0.66,0.78,0.66,0.935],["r",0.645,0.935,0.03,0.03],["d",0.26,0.365,0.715,0.365],["d",0.22,0.33,0.78,0.33],["d",0.22,0.33,0.22,0.82],["d",0.22,0.82,0.78,0.82],["d",0.22,0.55,0.78,0.55],["d",0.22,0.73,0.78,0.73],["e",0.5,0.56,0.265,0.052]],"active":true},{"id":"builtin:disjoncteur-3p","slug":"disjoncteur-3p","name":"Disjoncteur 3P","category":"Protection","paths":[["r",0.205,0.035,0.03,0.03],["l",0.22,0.065,0.22,0.18],["l",0.2,0.16,0.24,0.2],["l",0.24,0.16,0.2,0.2],["l",0.145,0.235,0.22,0.43],["l",0.22,0.43,0.22,0.61],["l",0.22,0.61,0.273,0.61],["l",0.273,0.61,0.273,0.685],["l",0.273,0.685,0.22,0.685],["b",0.22,0.685,0.314,0.685,0.314,0.78,0.22,0.78],["l",0.22,0.78,0.22,0.935],["r",0.205,0.935,0.03,0.03],["r",0.485,0.035,0.03,0.03],["l",0.5,0.065,0.5,0.18],["l",0.48,0.16,0.52,0.2],["l",0.52,0.16,0.48,0.2],["l",0.425,0.235,0.5,0.43],["l",0.5,0.43,0.5,0.61],["l",0.5,0.61,0.553,0.61],["l",0.553,0.61,0.553,0.685],["l",0.553,0.685,0.5,0.685],["b",0.5,0.685,0.594,0.685,0.594,0.78,0.5,0.78],["l",0.5,0.78,0.5,0.935],["r",0.485,0.935,0.03,0.03],["r",0.765,0.035,0.03,0.03],["l",0.78,0.065,0.78,0.18],["l",0.76,0.16,0.8,0.2],["l",0.8,0.16,0.76,0.2],["l",0.705,0.235,0.78,0.43],["l",0.78,0.43,0.78,0.61],["l",0.78,0.61,0.833,0.61],["l",0.833,0.61,0.833,0.685],["l",0.833,0.685,0.78,0.685],["b",0.78,0.685,0.874,0.685,0.874,0.78,0.78,0.78],["l",0.78,0.78,0.78,0.935],["r",0.765,0.935,0.03,0.03],["d",0.14,0.365,0.835,0.365]],"active":true},{"id":"builtin:disjoncteur-diff-3p","slug":"disjoncteur-diff-3p","name":"Disjoncteur différentiel 3P","category":"Protection","paths":[["r",0.205,0.035,0.03,0.03],["l",0.22,0.065,0.22,0.18],["l",0.2,0.16,0.24,0.2],["l",0.24,0.16,0.2,0.2],["l",0.145,0.235,0.22,0.43],["l",0.22,0.43,0.22,0.61],["l",0.22,0.61,0.273,0.61],["l",0.273,0.61,0.273,0.685],["l",0.273,0.685,0.22,0.685],["b",0.22,0.685,0.314,0.685,0.314,0.78,0.22,0.78],["l",0.22,0.78,0.22,0.935],["r",0.205,0.935,0.03,0.03],["r",0.485,0.035,0.03,0.03],["l",0.5,0.065,0.5,0.18],["l",0.48,0.16,0.52,0.2],["l",0.52,0.16,0.48,0.2],["l",0.425,0.235,0.5,0.43],["l",0.5,0.43,0.5,0.61],["l",0.5,0.61,0.553,0.61],["l",0.553,0.61,0.553,0.685],["l",0.553,0.685,0.5,0.685],["b",0.5,0.685,0.594,0.685,0.594,0.78,0.5,0.78],["l",0.5,0.78,0.5,0.935],["r",0.485,0.935,0.03,0.03],["r",0.765,0.035,0.03,0.03],["l",0.78,0.065,0.78,0.18],["l",0.76,0.16,0.8,0.2],["l",0.8,0.16,0.76,0.2],["l",0.705,0.235,0.78,0.43],["l",0.78,0.43,0.78,0.61],["l",0.78,0.61,0.833,0.61],["l",0.833,0.61,0.833,0.685],["l",0.833,0.685,0.78,0.685],["b",0.78,0.685,0.874,0.685,0.874,0.78,0.78,0.78],["l",0.78,0.78,0.78,0.935],["r",0.765,0.935,0.03,0.03],["d",0.14,0.365,0.835,0.365],["d",0.1,0.33,0.9,0.33],["d",0.1,0.33,0.1,0.82],["d",0.1,0.82,0.9,0.82],["d",0.1,0.55,0.9,0.55],["d",0.1,0.73,0.9,0.73],["e",0.5,0.56,0.385,0.052]],"active":true},{"id":"builtin:disjoncteur-4p","slug":"disjoncteur-4p","name":"Disjoncteur 4P","category":"Protection","paths":[["r",0.135,0.035,0.03,0.03],["l",0.15,0.065,0.15,0.18],["l",0.13,0.16,0.17,0.2],["l",0.17,0.16,0.13,0.2],["l",0.075,0.235,0.15,0.43],["l",0.15,0.43,0.15,0.61],["l",0.15,0.61,0.203,0.61],["l",0.203,0.61,0.203,0.685],["l",0.203,0.685,0.15,0.685],["b",0.15,0.685,0.244,0.685,0.244,0.78,0.15,0.78],["l",0.15,0.78,0.15,0.935],["r",0.135,0.935,0.03,0.03],["r",0.368,0.035,0.03,0.03],["l",0.383,0.065,0.383,0.18],["l",0.363,0.16,0.403,0.2],["l",0.403,0.16,0.363,0.2],["l",0.308,0.235,0.383,0.43],["l",0.383,0.43,0.383,0.61],["l",0.383,0.61,0.436,0.61],["l",0.436,0.61,0.436,0.685],["l",0.436,0.685,0.383,0.685],["b",0.383,0.685,0.477,0.685,0.477,0.78,0.383,0.78],["l",0.383,0.78,0.383,0.935],["r",0.368,0.935,0.03,0.03],["r",0.602,0.035,0.03,0.03],["l",0.617,0.065,0.617,0.18],["l",0.597,0.16,0.637,0.2],["l",0.637,0.16,0.597,0.2],["l",0.542,0.235,0.617,0.43],["l",0.617,0.43,0.617,0.61],["l",0.617,0.61,0.67,0.61],["l",0.67,0.61,0.67,0.685],["l",0.67,0.685,0.617,0.685],["b",0.617,0.685,0.711,0.685,0.711,0.78,0.617,0.78],["l",0.617,0.78,0.617,0.935],["r",0.602,0.935,0.03,0.03],["r",0.835,0.035,0.03,0.03],["l",0.85,0.065,0.85,0.18],["l",0.83,0.16,0.87,0.2],["l",0.87,0.16,0.83,0.2],["l",0.775,0.235,0.85,0.43],["l",0.85,0.43,0.85,0.61],["l",0.85,0.61,0.903,0.61],["l",0.903,0.61,0.903,0.685],["l",0.903,0.685,0.85,0.685],["b",0.85,0.685,0.944,0.685,0.944,0.78,0.85,0.78],["l",0.85,0.78,0.85,0.935],["r",0.835,0.935,0.03,0.03],["d",0.07,0.365,0.905,0.365]],"active":true},{"id":"builtin:disjoncteur-diff-4p","slug":"disjoncteur-diff-4p","name":"Disjoncteur différentiel 4P","category":"Protection","paths":[["r",0.135,0.035,0.03,0.03],["l",0.15,0.065,0.15,0.18],["l",0.13,0.16,0.17,0.2],["l",0.17,0.16,0.13,0.2],["l",0.075,0.235,0.15,0.43],["l",0.15,0.43,0.15,0.61],["l",0.15,0.61,0.203,0.61],["l",0.203,0.61,0.203,0.685],["l",0.203,0.685,0.15,0.685],["b",0.15,0.685,0.244,0.685,0.244,0.78,0.15,0.78],["l",0.15,0.78,0.15,0.935],["r",0.135,0.935,0.03,0.03],["r",0.368,0.035,0.03,0.03],["l",0.383,0.065,0.383,0.18],["l",0.363,0.16,0.403,0.2],["l",0.403,0.16,0.363,0.2],["l",0.308,0.235,0.383,0.43],["l",0.383,0.43,0.383,0.61],["l",0.383,0.61,0.436,0.61],["l",0.436,0.61,0.436,0.685],["l",0.436,0.685,0.383,0.685],["b",0.383,0.685,0.477,0.685,0.477,0.78,0.383,0.78],["l",0.383,0.78,0.383,0.935],["r",0.368,0.935,0.03,0.03],["r",0.602,0.035,0.03,0.03],["l",0.617,0.065,0.617,0.18],["l",0.597,0.16,0.637,0.2],["l",0.637,0.16,0.597,0.2],["l",0.542,0.235,0.617,0.43],["l",0.617,0.43,0.617,0.61],["l",0.617,0.61,0.67,0.61],["l",0.67,0.61,0.67,0.685],["l",0.67,0.685,0.617,0.685],["b",0.617,0.685,0.711,0.685,0.711,0.78,0.617,0.78],["l",0.617,0.78,0.617,0.935],["r",0.602,0.935,0.03,0.03],["r",0.835,0.035,0.03,0.03],["l",0.85,0.065,0.85,0.18],["l",0.83,0.16,0.87,0.2],["l",0.87,0.16,0.83,0.2],["l",0.775,0.235,0.85,0.43],["l",0.85,0.43,0.85,0.61],["l",0.85,0.61,0.903,0.61],["l",0.903,0.61,0.903,0.685],["l",0.903,0.685,0.85,0.685],["b",0.85,0.685,0.944,0.685,0.944,0.78,0.85,0.78],["l",0.85,0.78,0.85,0.935],["r",0.835,0.935,0.03,0.03],["d",0.07,0.365,0.905,0.365],["d",0.03,0.33,0.97,0.33],["d",0.03,0.33,0.03,0.82],["d",0.03,0.82,0.97,0.82],["d",0.03,0.55,0.97,0.55],["d",0.03,0.73,0.97,0.73],["e",0.5,0.56,0.455,0.052]],"active":true},{"id":"builtin:disjoncteur-moteur-3p","slug":"disjoncteur-moteur-3p","name":"Disjoncteur moteur 3P","category":"Protection","paths":[["r",0.205,0.035,0.03,0.03],["l",0.22,0.065,0.22,0.18],["l",0.2,0.16,0.24,0.2],["l",0.24,0.16,0.2,0.2],["l",0.145,0.235,0.22,0.43],["l",0.22,0.43,0.22,0.61],["l",0.22,0.61,0.273,0.61],["l",0.273,0.61,0.273,0.685],["l",0.273,0.685,0.22,0.685],["b",0.22,0.685,0.314,0.685,0.314,0.78,0.22,0.78],["l",0.22,0.78,0.22,0.935],["r",0.205,0.935,0.03,0.03],["r",0.485,0.035,0.03,0.03],["l",0.5,0.065,0.5,0.18],["l",0.48,0.16,0.52,0.2],["l",0.52,0.16,0.48,0.2],["l",0.425,0.235,0.5,0.43],["l",0.5,0.43,0.5,0.61],["l",0.5,0.61,0.553,0.61],["l",0.553,0.61,0.553,0.685],["l",0.553,0.685,0.5,0.685],["b",0.5,0.685,0.594,0.685,0.594,0.78,0.5,0.78],["l",0.5,0.78,0.5,0.935],["r",0.485,0.935,0.03,0.03],["r",0.765,0.035,0.03,0.03],["l",0.78,0.065,0.78,0.18],["l",0.76,0.16,0.8,0.2],["l",0.8,0.16,0.76,0.2],["l",0.705,0.235,0.78,0.43],["l",0.78,0.43,0.78,0.61],["l",0.78,0.61,0.833,0.61],["l",0.833,0.61,0.833,0.685],["l",0.833,0.685,0.78,0.685],["b",0.78,0.685,0.874,0.685,0.874,0.78,0.78,0.78],["l",0.78,0.78,0.78,0.935],["r",0.765,0.935,0.03,0.03],["d",0.14,0.365,0.835,0.365],["r",0.11,0.62,0.78,0.27],["r",0.14,0.72,0.16,0.12],["l",0.175,0.815,0.21,0.75],["l",0.21,0.75,0.228,0.79],["l",0.228,0.79,0.264,0.73],["r",0.42,0.72,0.16,0.12],["l",0.455,0.815,0.49,0.75],["l",0.49,0.75,0.508,0.79],["l",0.508,0.79,0.544,0.73],["r",0.7,0.72,0.16,0.12],["l",0.735,0.815,0.77,0.75],["l",0.77,0.75,0.788,0.79],["l",0.788,0.79,0.824,0.73],["d",0.11,0.35,0.89,0.35]],"active":true},{"id":"builtin:contact-no","slug":"contact-no","name":"Contact NO (schéma électrique)","category":"Commande","paths":[["r",0.47,0.03,0.06,0.055],["l",0.5,0.085,0.5,0.3],["l",0.5,0.3,0.38,0.68],["l",0.5,0.73,0.5,0.915],["r",0.47,0.915,0.06,0.055],["l",0.47,0.73,0.53,0.73]],"active":true},{"id":"builtin:contact-nf","slug":"contact-nf","name":"Contact NF (schéma électrique)","category":"Commande","paths":[["r",0.47,0.03,0.06,0.055],["l",0.5,0.085,0.5,0.3],["l",0.5,0.3,0.38,0.69],["l",0.38,0.69,0.5,0.73],["l",0.5,0.73,0.5,0.915],["r",0.47,0.915,0.06,0.055],["l",0.36,0.42,0.55,0.42]],"active":true},{"id":"builtin:bobine","slug":"bobine","name":"Bobine relais","category":"Commande","paths":[["l",0.5,0,0.5,0.25],["r",0.2,0.25,0.6,0.5],["l",0.5,0.75,0.5,1]],"active":true},{"id":"builtin:moteur","slug":"moteur","name":"Moteur","category":"Puissance","paths":[["c",0.5,0.5,0.43],["t",0.5,0.56,"M"]],"active":true},{"id":"builtin:transformateur","slug":"transformateur","name":"Transformateur","category":"Puissance","paths":[["c",0.3,0.35,0.2],["c",0.3,0.65,0.2],["l",0.56,0.1,0.56,0.9],["c",0.8,0.35,0.18],["c",0.8,0.65,0.18]],"active":true},{"id":"builtin:voyant","slug":"voyant","name":"Voyant lumineux","category":"Signalisation","paths":[["c",0.5,0.5,0.4],["l",0.25,0.25,0.75,0.75],["l",0.25,0.75,0.75,0.25]],"active":true},{"id":"builtin:terre","slug":"terre","name":"Terre de protection","category":"Repérage","paths":[["l",0.5,0,0.5,0.5],["l",0.1,0.5,0.9,0.5],["l",0.25,0.7,0.75,0.7],["l",0.4,0.9,0.6,0.9]],"active":true},{"id":"builtin:bornier","slug":"bornier","name":"Borne","category":"Repérage","paths":[["l",0,0.5,1,0.5],["c",0.5,0.5,0.28]],"active":true},{"id":"builtin:arret-urgence","slug":"arret-urgence","name":"Arrêt d'urgence","category":"Commande","paths":[["c",0.5,0.5,0.43],["l",0.23,0.23,0.77,0.77],["l",0.77,0.23,0.23,0.77]],"active":true}];
 const decode=s=>{try{const a=typeof s==='string'&&s.startsWith(PREFIX)?JSON.parse(s.slice(PREFIX.length)):null;return Array.isArray(a)?a:null}catch{return null}};
-function draw(ctx,list,w,h){for(const o of list){ctx.save();ctx.lineJoin=ctx.lineCap='round';if(o.k==='white'){ctx.fillStyle='#fff';ctx.fillRect(Math.min(o.x,o.x2)*w,Math.min(o.y,o.y2)*h,Math.abs(o.x2-o.x)*w,Math.abs(o.y2-o.y)*h)}else if(o.k==='text'){ctx.fillStyle=o.color||'#30343a';ctx.font='bold '+Math.max(7,w*(o.fontSize||.025))+'px sans-serif';ctx.textBaseline='middle';ctx.fillText(o.text||'',o.x*w,o.y*h)}else if(o.k==='symbol'){renderSym(ctx,o,w,h)}else{ctx.strokeStyle=o.color||'#333';ctx.lineWidth=Math.max(1,w*(o.width||.003));ctx.beginPath();if(o.k==='pen'){(o.pts||[]).forEach((p,i)=>i?ctx.lineTo(p[0]*w,p[1]*h):ctx.moveTo(p[0]*w,p[1]*h))}else{ctx.moveTo(o.x*w,o.y*h);ctx.lineTo(o.x2*w,o.y2*h)}ctx.stroke()}ctx.restore()}}
+function draw(ctx,list,w,h){for(const o of list){ctx.save();ctx.lineJoin=ctx.lineCap='round';if(o.k==='white'){ctx.fillStyle='#fff';ctx.fillRect(Math.min(o.x,o.x2)*w,Math.min(o.y,o.y2)*h,Math.abs(o.x2-o.x)*w,Math.abs(o.y2-o.y)*h)}else if(o.k==='text'){ctx.fillStyle=o.color||'#30343a';ctx.font='bold '+Math.max(7,w*(o.fontSize||.025))+'px sans-serif';ctx.textBaseline='middle';ctx.fillText(o.text||'',o.x*w,o.y*h)}else if(o.k==='symbol'){renderSym(ctx,o,w,h)}else{ctx.strokeStyle=o.color||'#333';ctx.lineWidth=Math.max(1,w*(o.width||.003));if(o.k==='highlight'){ctx.globalAlpha=.35;ctx.strokeStyle=o.color||'#efc400'}ctx.beginPath();if(o.k==='pen'||o.k==='highlight'){(o.pts||[]).forEach((p,i)=>i?ctx.lineTo(p[0]*w,p[1]*h):ctx.moveTo(p[0]*w,p[1]*h))}else{ctx.moveTo(o.x*w,o.y*h);ctx.lineTo(o.x2*w,o.y2*h)}ctx.stroke()}ctx.restore()}}
 
 function renderSym(ctx,o,w,h){
 const ww=(o.w||.07)*w,hh=(o.h||.09)*h;
@@ -87,7 +87,7 @@ async function exportCorrections(bytes,rows,referenceWidth){
  }
  if(!drawings.size&&!notes.length)throw Error('Aucune correction partagée à exporter.');
  if(drawings.size){
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
   const task=window.pdfjsLib.getDocument({data:bytes.slice(0)});
   try{
    const input=await task.promise;
@@ -119,20 +119,35 @@ async function exportCorrections(bytes,rows,referenceWidth){
 }
 
 function translateObject(o,dx,dy){o.x=clamp(o.x+dx);o.y=clamp(o.y+dy);if(o.x2!==undefined)o.x2=clamp(o.x2+dx);if(o.y2!==undefined)o.y2=clamp(o.y2+dy);if(o.pts)o.pts=o.pts.map(p=>[clamp(p[0]+dx),clamp(p[1]+dy)])}
-function hitSymbol(o,x,y){if(o.k==='symbol')return Math.abs(x-o.x)<(o.w||.07)/2+.02&&Math.abs(y-o.y)<(o.h||.09)/2+.02;
-if(o.k==='text')return x>=o.x-.016&&x<=o.x+Math.max(.045,String(o.text||'').length*(o.fontSize||.018)*.6)+.016&&Math.abs(y-o.y)<.03;
-return hit(o,x,y)}
-
-function hit(o,x,y){if(o.k==='white')return x>=Math.min(o.x,o.x2)-.025&&x<=Math.max(o.x,o.x2)+.025&&y>=Math.min(o.y,o.y2)-.025&&y<=Math.max(o.y,o.y2)+.025;if(o.k==='text')return Math.abs(o.x-x)<.22&&Math.abs(o.y-y)<.045;if(o.k==='line'){const dx=o.x2-o.x,dy=o.y2-o.y,t=clamp(((x-o.x)*dx+(y-o.y)*dy)/(dx*dx+dy*dy||1));return Math.hypot(x-o.x-t*dx,y-o.y-t*dy)<.025}return(o.pts||[]).some(p=>Math.hypot(x-p[0],y-p[1])<.025)}
-async function open({sb,document:doc,user,docUrl,initialPage=1,readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,manageSymbols }){
+function hit(o,x,y,w,h,zoom){
+ const tolerance=14/zoom,px=x*w,py=y*h;
+ if(o.k==='symbol'){
+  const angle=-(o.rotation||0)*Math.PI/180,dx=px-o.x*w,dy=py-o.y*h;
+  return Math.abs(dx*Math.cos(angle)-dy*Math.sin(angle))<=(o.w||.07)*w/2+tolerance
+   && Math.abs(dx*Math.sin(angle)+dy*Math.cos(angle))<=(o.h||.09)*h/2+tolerance;
+ }
+ if(o.k==='text'){
+  const size=Math.max(7,w*(o.fontSize||.025));
+  return px>=o.x*w-tolerance&&px<=o.x*w+String(o.text||'').length*size*.65+tolerance&&Math.abs(py-o.y*h)<=size/2+tolerance;
+ }
+ if(o.k==='white')return px>=Math.min(o.x,o.x2)*w-tolerance&&px<=Math.max(o.x,o.x2)*w+tolerance&&py>=Math.min(o.y,o.y2)*h-tolerance&&py<=Math.max(o.y,o.y2)*h+tolerance;
+ const points=o.k==='line'?[[o.x,o.y],[o.x2,o.y2]]:o.pts||[];
+ return points.some(([nx,ny],i)=>{
+  const [sx,sy]=points[Math.max(0,i-1)],dx=(nx-sx)*w,dy=(ny-sy)*h;
+  const x0=px-sx*w,y0=py-sy*h,t=clamp((x0*dx+y0*dy)/(dx*dx+dy*dy||1));
+  return Math.hypot(x0-t*dx,y0-t*dy)<=tolerance+(o.width||.003)*w/2;
+ });
+}
+async function open({sb,document:doc,user,docUrl,initialPage=1,readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,onAnnotation,isActiveAnnotation=()=>true }){
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
-window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
 const navigator=E('div',undefined,'ew-editor-pages'),prev=E('button','‹','secondary'),next=E('button','›','secondary'),pageLabel=E('button','Page 1','ew-editor-page-label'),backLink=E('button','↶','secondary');
 pageLabel.type='button';pageLabel.setAttribute('aria-label','Choisir un folio');prev.setAttribute('aria-label','Folio précédent');next.setAttribute('aria-label','Folio suivant');backLink.setAttribute('aria-label','Retour au folio du renvoi');backLink.disabled=true;
 const pagePicker=E('form',undefined,'ew-folio-picker'),folioLabel=E('label','Aller au '),folioMode=E('select'),folioInput=E('input'),folioGo=E('button','Afficher'),folioCancel=E('button','Fermer','secondary');
 folioInput.type='text';folioInput.inputMode='decimal';folioInput.maxLength=30;for(const [value,text]of [['folio','Folio'],['page','Page PDF']]){const option=E('option',text);option.value=value;folioMode.append(option)}folioMode.value='page';folioMode.setAttribute('aria-label','Type de numéro');folioMode.onchange=()=>{pickerModeChosen=true;folioInput.value=folioMode.value==='folio'?(currentFolio||String(page)):String(page)};folioInput.required=true;folioInput.setAttribute('aria-label','Numéro du folio');folioGo.type='submit';folioCancel.type='button';folioLabel.append(folioMode,folioInput);pagePicker.append(folioLabel,folioGo,folioCancel);pagePicker.hidden=true;
-const controls=E('div',undefined,'ew-zoom-controls'),minus=E('button','−','secondary'),zoomLabel=E('span','100 %'),plus=E('button','+','secondary'),fit=E('button','Ajuster','secondary');
+const controls=E('div',undefined,'ew-zoom-controls'),minus=E('button','−','secondary'),zoomLabel=E('output','100 %'),plus=E('button','+','secondary'),fit=E('button','100 %','secondary');
+minus.setAttribute('aria-label','Réduire le zoom');plus.setAttribute('aria-label','Agrandir le zoom');
 const viewport=E('div',undefined,'ew-editor-viewport'),stage=E('div',undefined,'ew-editor-workspace'),pdfCanvas=E('canvas',undefined,'ew-pdf-layer'),detailCanvas=E('canvas',undefined,'ew-pdf-detail'),ink=E('canvas',undefined,'ew-ink-layer');
 const dock=E('div',undefined,'ew-editor-dock'),tools=E('div',undefined,'ew-editor-toolbar'),options=E('div',undefined,'ew-editor-options'),info=E('div','Mode navigation : glisser pour déplacer · pincer pour zoomer','ew-editor-status'),library=E('section',undefined,'ew-symbol-library');library.hidden=true;
 const color=E('input'),stroke=E('input'),fontSize=E('input'),fontDisplay=E('output','16 px'),visibility=E('select'),save=E('button','Enregistrer','ew-save'),buttons={};
@@ -158,13 +173,61 @@ if(readOnly){
  originalBtn.onclick=()=>display(false);correctedBtn.onclick=()=>display(true);
  compare.append(originalBtn,correctedBtn);panel.append(compare);display(true);
 }
-panel.append(viewport);if(!readOnly)panel.append(library,dock);panel.append(info);dock.append(tools,options);backdrop.append(panel);document.body.append(backdrop);document.body.classList.add('ew-editing');
-let loadingTask,pdf,page=1,mode='navigate',items=[],rows=[],own=null,draft=null,dirty=false,busy=false,baseW=1,baseH=1,zoom=1,tx=0,ty=0,pan=null,gesture=null,lastTap=0,inkScale=1,pdfPage=null,qualityTimer=null,selectedId=null,drag=null,symbolCatalog=[...BUILTIN_SYMBOLS];
+const progress=E('progress',undefined,'ew-editor-progress');progress.max=100;progress.hidden=true;progress.setAttribute('aria-label','Chargement du schéma');
+const textForm=E('form',undefined,'ew-editor-text-form');textForm.hidden=true;
+const textInput=E('input'),textLabel=E('label','Texte sur le schéma'),textOk=E('button','Valider le texte'),textCancel=E('button','Annuler le texte','secondary');
+textInput.required=true;textInput.maxLength=250;textLabel.append(textInput);textCancel.type='button';textForm.append(textLabel,textOk,textCancel);
+info.setAttribute('role','status');
+panel.append(progress,viewport);if(!readOnly)panel.append(textForm,library,dock);panel.append(info);dock.append(tools,options);backdrop.append(panel);document.body.append(backdrop);document.body.classList.add('ew-editing');
+let loadingTask,pdf,page=1,mode='navigate',items=[],rows=[],own=null,draft=null,dirty=false,busy=false,baseW=1,baseH=1,zoom=1,tx=0,ty=0,pan=null,gesture=null,inkScale=1,pdfPage=null,qualityTimer=null,selectedId=null,drag=null,symbolCatalog=[...BUILTIN_SYMBOLS];
 const pointers=new Map();
+const undoStack=[],redoStack=[];
+let currentState='[]',savedState='[]',textTarget=null,loading=false,saving=false;
+function refreshHistory(){
+ if(readOnly)return;
+ buttons.undo.disabled=busy||!undoStack.length;
+ buttons.redo.disabled=busy||!redoStack.length;
+ options.classList.toggle('is-hidden',mode==='navigate'&&!dirty);
+}
+function commitChange(message){
+ const state=JSON.stringify(items);
+ if(state!==currentState){
+  undoStack.push(currentState);
+  if(undoStack.length>40)undoStack.shift();
+  redoStack.length=0;
+  currentState=state;
+ }
+ dirty=currentState!==savedState;refreshHistory();paint();refreshSelection();setStatus(message);
+}
+function stepHistory(from,to,message){
+ if(busy||pointers.size||!from.length)return;
+ to.push(currentState);currentState=from.pop();items=JSON.parse(currentState);
+ dirty=currentState!==savedState;selectedId=null;
+ refreshHistory();paint();refreshSelection();setStatus(message);
+}
+function cancelText(){textForm.hidden=true;textTarget=null}
+function editText(target,item){
+ textTarget={point:target,item};textInput.value=item?.text||'';
+ textForm.hidden=false;textInput.focus();
+}
+textCancel.onclick=()=>{cancelText();selectMode('navigate')};
+textInput.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();textCancel.onclick()}});
+textForm.onsubmit=e=>{
+ e.preventDefault();
+ const value=textInput.value.trim();if(!value||!textTarget)return;
+ const {point,item}=textTarget;
+ const object=item||{k:'text',id:crypto.randomUUID(),x:point?.x,y:point?.y,color:color.value,fontSize:Number(fontSize.value)/Math.max(1,baseW)};
+ object.text=value;if(!item)items.push(object);
+ cancelText();selectMode('select');selectedId=object.id;commitChange('Texte mis à jour · Enregistrer pour conserver.');
+};
 const setStatus=(s,error=false)=>{info.textContent=s;info.style.color=error?'#a52b2b':''};
-function selectMode(m){mode=m;if(m!=='select')selectedId=null;refreshSelection();Object.entries(buttons).forEach(([k,b])=>b.classList.toggle('is-active',k===m));options.classList.toggle('is-hidden',m==='navigate');ink.style.cursor=m==='navigate'?'grab':m==='text'?'text':'crosshair';setStatus(m==='navigate'?(correctionAuthor?'Envoyé par '+correctionAuthor:'Navigation : un doigt pour déplacer, deux pour zoomer. Touchez un renvoi PDF pour changer de folio.'):'Outil actif : '+buttons[m]?.textContent+'. Deux doigts pour naviguer.')}
-const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['⌫ Gomme','erase'],['↶ Annuler','undo']];
-for(const [name,k]of choices){const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(k==='undo'){if(items.length){items.pop();dirty=true;paint();setStatus('Dernière annotation retirée. Enregistrez.')}return}if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
+function selectMode(m){cancelText();mode=m;if(m!=='select')selectedId=null;refreshSelection();Object.entries(buttons).forEach(([k,b])=>b.classList.toggle('is-active',k===m));refreshHistory();ink.style.cursor=m==='navigate'?'grab':m==='text'?'text':'crosshair';setStatus(m==='navigate'?(correctionAuthor?'Envoyé par '+correctionAuthor:'Navigation : un doigt pour déplacer, deux pour zoomer. Touchez un renvoi PDF pour changer de folio.'):'Outil actif : '+buttons[m]?.textContent+'. Deux doigts pour naviguer.')}
+const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['Surligneur','highlight'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['⌫ Gomme','erase'],['↶ Annuler','undo'],['↷ Rétablir','redo']];
+for(const [name,k]of choices){const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(busy)return;if(k==='undo')return stepHistory(undoStack,redoStack,'Modification annulée.');if(k==='redo')return stepHistory(redoStack,undoStack,'Modification rétablie.');if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
+if(onAnnotation&&!readOnly){
+ const note=E('button','+ Annotation','secondary');note.type='button';tools.append(note);
+ note.onclick=()=>{if(!busy){cancelText();onAnnotation(page,pdf.numPages)}};
+}
 if(onSubmitCorrections&&!readOnly){
 const send=E('button','Envoyer au référent','secondary');send.type='button';tools.insertBefore(send,buttons.pen);
 send.onclick=async()=>{
@@ -177,9 +240,10 @@ const byId=id=>items.find(o=>o.id===id);
 const selected=()=>byId(selectedId);
 const members=()=>{const o=selected();return !o?[]:(o.grouped&&o.groupId)?items.filter(q=>q.groupId===o.groupId&&q.grouped):[o]};
 function refreshSelection(){const o=selected();actions.hidden=mode!=='select'||!o;editTextBtn.disabled=!o||o.k!=='text';if(o?.k==='text'){fontSize.value=String(clamp(Math.round((o.fontSize||.025)*Math.max(1,baseW)),8,48));fontDisplay.textContent=fontSize.value+' px'}groupBtn.disabled=!o||!o.groupId||o.grouped;splitBtn.disabled=!o||!o.groupId||!o.grouped;rotateBtn.disabled=growBtn.disabled=shrinkBtn.disabled=!o||o.k!=='symbol'}
-function mutate(msg){dirty=true;paint();refreshSelection();setStatus(msg+' · Enregistrer pour conserver.')}
-fontSize.oninput=()=>{const px=Number(fontSize.value);fontDisplay.textContent=px+' px';const o=selected();if(mode==='select'&&o?.k==='text'){o.fontSize=px/Math.max(1,baseW);dirty=true;paint();setStatus('Taille de texte : '+px+' px · Enregistrer pour conserver.')}};
-editTextBtn.onclick=()=>{const o=selected();if(o?.k!=='text')return;const text=prompt('Modifier le texte :',o.text||'');if(text!==null){o.text=text.slice(0,250);mutate('Texte modifié')}};
+function mutate(msg){commitChange(msg+' · Enregistrer pour conserver.')}
+fontSize.oninput=()=>{const px=Number(fontSize.value);fontDisplay.textContent=px+' px';const o=selected();if(mode==='select'&&o?.k==='text'){o.fontSize=px/Math.max(1,baseW);paint()}};
+fontSize.onchange=()=>{if(mode==='select'&&selected()?.k==='text')mutate('Taille du texte modifiée')};
+editTextBtn.onclick=()=>{const o=selected();if(o?.k==='text')editText(null,o)};
 groupBtn.onclick=()=>{const o=selected();if(!o?.groupId)return;items.filter(q=>q.groupId===o.groupId).forEach(q=>q.grouped=true);mutate('Regroupé')};
 splitBtn.onclick=()=>{const o=selected();if(!o?.groupId)return;items.filter(q=>q.groupId===o.groupId).forEach(q=>q.grouped=false);mutate('Dissocié')};
 rotateBtn.onclick=()=>{const o=selected();if(!o||o.k!=='symbol')return;o.rotation=((o.rotation||0)+90)%360;mutate('Rotation effectuée')};
@@ -190,7 +254,8 @@ const libHead=E('div',undefined,'ew-symbol-head'),libTitle=E('strong','Biblioth�
 const backToGallery=E('button','‹ Autres symboles','secondary');backToGallery.type='button';backToGallery.className='ew-symbol-back';backToGallery.onclick=()=>{libForm.replaceChildren();library.classList.remove('ew-symbol-detail-open');libSearch.hidden=false;libList.hidden=false;library.scrollTop=0};
 libSearch.type='search';libSearch.placeholder='Rechercher…';libHead.append(libTitle,backToGallery,libClose);library.append(libHead,libSearch,libList,libForm);libClose.onclick=()=>{library.hidden=true;libForm.replaceChildren()};
 libSearch.oninput=()=>renderCatalog();
-if(manageSymbols&&!readOnly){const manage=E('button','Gérer / Dessiner','secondary');manage.type='button';libHead.insertBefore(manage,libClose);manage.onclick=async()=>{manage.disabled=true;try{const updated=await manageSymbols();if(updated){symbolCatalog=mergeCatalog(updated);renderCatalog()}}catch(error){setStatus(error.message,true)}finally{manage.disabled=false}}}
+let catalogManaged=false;
+if(manageSymbols&&!readOnly){const manage=E('button','Gérer / Dessiner','secondary');manage.type='button';libHead.insertBefore(manage,libClose);manage.onclick=async()=>{manage.disabled=true;try{const updated=await manageSymbols();if(updated){catalogManaged=true;symbolCatalog=mergeCatalog(updated);renderCatalog()}}catch(error){setStatus(error.message,true)}finally{manage.disabled=false}}}
 function renderCatalog(){
 libList.replaceChildren();
 const query=libSearch.value.trim().toLocaleLowerCase('fr');
@@ -227,9 +292,18 @@ items.push(...group);library.hidden=true;libForm.replaceChildren();selectMode('s
 }
 
 selectMode('navigate');
-const pageRows=()=>rows.filter(r=>r.page===page&&decode(r.content));
+const activeRows=()=>rows.filter(isActiveAnnotation);
+const pageRows=()=>activeRows().filter(r=>r.page===page&&decode(r.content));
 function paint(){const ctx=ink.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ink.width,ink.height);ctx.setTransform(inkScale*zoom,0,0,inkScale*zoom,tx*inkScale,ty*inkScale);for(const r of pageRows())if(!own||r.author_id!==user.id||r.visibility!==visibility.value)draw(ctx,decode(r.content),baseW,baseH);draw(ctx,items,baseW,baseH);if(mode==='select'&&selected()){const o=selected(),px=o.x*baseW,py=o.y*baseH;ctx.save();ctx.strokeStyle='#557992';ctx.setLineDash([5,4]);ctx.strokeRect(px-(o.k==='symbol'?(o.w||.07)*baseW/2:4)-5,py-(o.k==='symbol'?(o.h||.09)*baseH/2:16)-5,o.k==='symbol'?(o.w||.07)*baseW+10:Math.max(30,String(o.text||'').length*9),o.k==='symbol'?(o.h||.09)*baseH+10:25);ctx.restore()}if(draft)draw(ctx,[draft],baseW,baseH)}
-function load(){own=pageRows().find(r=>r.author_id===user.id&&r.visibility===visibility.value)||null;items=pageRows().filter(r=>r.author_id===user.id&&r.visibility===visibility.value).flatMap(r=>decode(r.content)||[]);dirty=false;selectedId=null;paint();refreshSelection()}
+function load(preserveHistory=false){
+ const drawingRows=pageRows().filter(r=>r.author_id===user.id&&r.visibility===visibility.value);
+ own=drawingRows[0]||null;
+ items=drawingRows.flatMap(r=>decode(r.content).map((object,index)=>({...object,id:object.id||r.id+'-'+index})));
+ if(!preserveHistory||JSON.stringify(items)!==currentState){undoStack.length=0;redoStack.length=0}
+ currentState=savedState=JSON.stringify(items);dirty=false;selectedId=null;
+ if(readOnly)compare.hidden=!activeRows().some(r=>decode(r.content)?.length);
+ refreshHistory();paint();refreshSelection();
+}
 const folioPages=new Map(),ambiguousFolios=new Set();let folioIndexTask=null,pickerModeChosen=false,currentFolio=null;
 function folioKey(value){return String(value??'').trim().replace(',','.').replace(/^0+(?=\d)/,'').toLowerCase()}
 function textBox(item,view){
@@ -255,7 +329,7 @@ async function indexFolios(){
   const labels=await pdf.getPageLabels().catch(()=>null);
   for(let n=1;n<=pdf.numPages;n++){
    if(!backdrop.isConnected)throw Error('Lecteur fermé.');
-   const p=await pdf.getPage(n),metadata=folioMetadata(await p.getTextContent(),p);
+   const p=await pdf.getPage(n),metadata=folioMetadata(await p.getTextContent().catch(()=>({items:[]})),p);
    indexFolio(metadata.folio||labels?.[n-1],n);
    await new Promise(resolve=>setTimeout(resolve,0));
   }
@@ -304,7 +378,7 @@ async function pageEntry(number){
   await renderInto(p,entry.canvas,p.getViewport({scale:entry.canvas.width/natural.width}),undefined,'base');
   if(!backdrop.isConnected)throw Error('Lecteur fermé.');
   entry.pdfPage=p;entry.width=w;entry.height=h;entry.links=await p.getAnnotations({intent:'display'}).catch(()=>[]);
-  const metadata=folioMetadata(await p.getTextContent(),p);entry.folio=metadata.folio;indexFolio(entry.folio,number);
+  const metadata=folioMetadata(await p.getTextContent().catch(()=>({items:[]})),p);entry.folio=metadata.folio;indexFolio(entry.folio,number);
   entry.references=entry.folio?metadata.items.filter(item=>/^\d{2,4}(?:[.,]\d{1,3})?[-/]\d{1,2}$/.test(item.text)&&Number(item.text.split(/[-/]/).at(-1))>0).map(item=>({synthetic:true,folio:item.text.split(/[-/]/)[0],reference:item.text,box:item.box.map(value=>value*w/natural.width)})):[];entry.ready=true;trimPageCache();return entry;
  })().catch(error=>{pageCache.delete(key);entry.canvas.width=entry.canvas.height=0;throw error});
  pageCache.set(key,entry);return entry.promise;
@@ -328,7 +402,7 @@ function positionDetail(){
  detailCanvas.style.width=detailCanvas.width/detailView.dpr*factor+'px';detailCanvas.style.height=detailCanvas.height/detailView.dpr*factor+'px';
 }
 function transform(){bound();cancelDetail();stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+zoom+')';positionDetail();zoomLabel.textContent=Math.round(zoom*100)+' %';paint()}
-function setZoom(z,clientX,clientY){if(busy)return;const rect=viewport.getBoundingClientRect(),x=(clientX??(rect.left+rect.width/2))-rect.left,y=(clientY??(rect.top+rect.height/2))-rect.top;const nz=clamp(z,1,6),factor=nz/zoom;tx=x-(x-tx)*factor;ty=y-(y-ty)*factor;zoom=nz;transform();schedulePdfQuality()}
+function setZoom(z,clientX,clientY){if(busy)return;const rect=viewport.getBoundingClientRect(),x=(clientX??(rect.left+rect.width/2))-rect.left,y=(clientY??(rect.top+rect.height/2))-rect.top;const nz=clamp(z,MIN_ZOOM,6),factor=nz/zoom;tx=x-(x-tx)*factor;ty=y-(y-ty)*factor;zoom=nz;transform();schedulePdfQuality()}
 function schedulePdfQuality(delay=140){clearTimeout(qualityTimer);qualityTimer=setTimeout(()=>renderPdfAtZoom(),delay)}
 async function renderPdfAtZoom(){
  if(!pdfPage||busy||!backdrop.isConnected)return;
@@ -364,7 +438,7 @@ function destinationView(dest){
  }
 }
 async function renderPage(number=page,options={}){
- const serial=++pageSerial;busy=true;clearTimeout(qualityTimer);clearTimeout(prefetchTimer);cancelDetail();
+ const serial=++pageSerial;busy=true;refreshHistory();clearTimeout(qualityTimer);clearTimeout(prefetchTimer);cancelDetail();
  try{
   const entry=await pageEntry(number);if(serial!==pageSerial||!backdrop.isConnected)return false;
   if(options.recordHistory)historyStack.push(rememberView());if(options.back)historyStack.pop();
@@ -377,7 +451,7 @@ async function renderPage(number=page,options={}){
   zoom=1;tx=ty=0;if(options.restore){zoom=options.restore.zoom;tx=options.restore.tx;ty=options.restore.ty}else if(options.destination)destinationView(options.destination);
   load();transform();trimPageCache();return true;
  }catch(error){if(backdrop.isConnected)setStatus('Erreur PDF : '+error.message,true);return false}
- finally{if(serial===pageSerial){busy=false;schedulePdfQuality(40);prefetchNeighbors()}}
+ finally{if(serial===pageSerial){busy=loading||saving;refreshHistory();schedulePdfQuality(40);prefetchNeighbors()}}
 }
 async function goToPage(number,options={}){
  if(pointers.size){setStatus('Termine le geste avant de changer de folio.');return false}number=Math.trunc(Number(number));if(!pdf||!Number.isFinite(number)||number<1||number>pdf.numPages){setStatus('Choisis un folio entre 1 et '+(pdf?.numPages||1)+'.',true);return false}
@@ -396,7 +470,7 @@ async function goToPage(number,options={}){
 function flushNavigation(){if(!navigating&&!saving&&queuedNavigation){const pending=queuedNavigation;queuedNavigation=null;goToPage(pending.number,pending.options).catch(error=>setStatus(error.message,true))}}
 function hitPdfLink(point){
  if(point.inside===false)return;
- const x=point.x*baseW,y=point.y*baseH,pad=5/zoom,hits=links.filter(a=>x>=a.box[0]-pad&&x<=a.box[2]+pad&&y>=a.box[1]-pad&&y<=a.box[3]+pad);
+ const x=point.x*baseW,y=point.y*baseH,pad=12/zoom,hits=links.filter(a=>x>=a.box[0]-pad&&x<=a.box[2]+pad&&y>=a.box[1]-pad&&y<=a.box[3]+pad);
  return hits.find(a=>!a.synthetic&&x>=a.box[0]&&x<=a.box[2]&&y>=a.box[1]&&y<=a.box[3])||hits.sort((a,b)=>Math.hypot((a.box[0]+a.box[2])/2-x,(a.box[1]+a.box[3])/2-y)-Math.hypot((b.box[0]+b.box[2])/2-x,(b.box[1]+b.box[3])/2-y))[0];
 }
 async function followLink(link){
@@ -420,31 +494,87 @@ async function followLink(link){
 function norm(p){const b=stage.getBoundingClientRect();const x=(p.clientX-b.left)/b.width,y=(p.clientY-b.top)/b.height;return{x:clamp(x),y:clamp(y),inside:x>=0&&x<=1&&y>=0&&y<=1}}
 function middle(){const a=[...pointers.values()];return{x:(a[0].clientX+a[1].clientX)/2,y:(a[0].clientY+a[1].clientY)/2}}
 function distance(){const a=[...pointers.values()];return Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)}
+function objectAt(point){return [...items].reverse().find(o=>hit(o,point.x,point.y,baseW,baseH,zoom))}
+let tapAction=null;
 ink.addEventListener('pointerdown',e=>{
-if(busy)return;ink.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{clientX:e.clientX,clientY:e.clientY});
-if(pointers.size===2){draft=null;pan=null;drag=null;const mid=middle();gesture={distance:distance(),zoom,mid,tx,ty};paint();return}
-if(pointers.size>2)return;
-const p=norm(e);
-if(mode==='navigate'){pan={x:e.clientX,y:e.clientY,tx,ty,moved:false};return}if(mode==='select'){const o=[...items].reverse().find(q=>hitSymbol(q,p.x,p.y));selectedId=o?.id||null;drag=o?{x:p.x,y:p.y,list:members()}:null;refreshSelection();paint();return}
-if(mode==='erase'){const i=items.findLastIndex(o=>hit(o,p.x,p.y));if(i>=0){items.splice(i,1);dirty=true;paint();setStatus('Annotation effacée. Enregistrer.')}else setStatus('La gomme efface vos annotations ; pour masquer le PDF, utilisez Correcteur.');return}
-if(mode==='text'){const t=prompt('Texte à placer sur le schéma :');if(t?.trim()){items.push({k:'text',id:crypto.randomUUID(),x:p.x,y:p.y,text:t.slice(0,250),color:color.value,fontSize:Number(fontSize.value)/Math.max(1,baseW)});dirty=true;paint()}return}
-draft={k:mode,x:p.x,y:p.y,x2:p.x,y2:p.y,pts:[[p.x,p.y]],color:color.value,width:Number(stroke.value)/1000};paint()
+ if(busy||!textForm.hidden||e.button!==0)return;
+ ink.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{clientX:e.clientX,clientY:e.clientY});
+ if(pointers.size===2){
+  if(drag)items=JSON.parse(currentState);
+  draft=pan=drag=tapAction=null;
+  gesture={distance:distance(),zoom,mid:middle(),tx,ty};paint();return;
+ }
+ if(pointers.size>2)return;
+ const point=norm(e);
+ if(mode==='navigate'){pan={x:e.clientX,y:e.clientY,tx,ty,moved:false};return}
+ if(!point.inside)return;
+ if(mode==='select'){
+  selectedId=objectAt(point)?.id||null;
+  drag=selectedId?{x:point.x,y:point.y,list:members()}:null;
+  refreshSelection();paint();return;
+ }
+ if(mode==='erase'||mode==='text'){tapAction={mode,x:e.clientX,y:e.clientY};return}
+ const highlight=mode==='highlight';
+ draft={k:mode,id:crypto.randomUUID(),x:point.x,y:point.y,x2:point.x,y2:point.y,pts:[[point.x,point.y]],color:highlight?'#efc400':color.value,width:Number(stroke.value)*(highlight?.004:.001)};
+ paint();
 });
 ink.addEventListener('pointermove',e=>{
-if(!pointers.has(e.pointerId)){if(mode==='navigate')ink.style.cursor=hitPdfLink(norm(e))?'pointer':'grab';return;}pointers.set(e.pointerId,{clientX:e.clientX,clientY:e.clientY});
-if(pointers.size>=2){if(!gesture)return;const mid=middle(),factor=distance()/Math.max(1,gesture.distance);const target=clamp(gesture.zoom*factor,1,6);const rect=viewport.getBoundingClientRect(),cx=gesture.mid.x-rect.left,cy=gesture.mid.y-rect.top,nx=mid.x-rect.left,ny=mid.y-rect.top;zoom=target;tx=nx-(cx-gesture.tx)*(target/gesture.zoom);ty=ny-(cy-gesture.ty)*(target/gesture.zoom);transform();return}
-if(pan){if(Math.hypot(e.clientX-pan.x,e.clientY-pan.y)>7)pan.moved=true;tx=pan.tx+e.clientX-pan.x;ty=pan.ty+e.clientY-pan.y;transform();schedulePdfQuality();return}if(drag){const p=norm(e),dx=p.x-drag.x,dy=p.y-drag.y;drag.list.forEach(o=>translateObject(o,dx,dy));drag.x=p.x;drag.y=p.y;dirty=true;paint();return}
-if(!draft)return;const p=norm(e);draft.x2=p.x;draft.y2=p.y;if(draft.k==='pen')draft.pts.push([p.x,p.y]);paint()
+ if(!pointers.has(e.pointerId)){if(mode==='navigate')ink.style.cursor=hitPdfLink(norm(e))?'pointer':'grab';return}
+ pointers.set(e.pointerId,{clientX:e.clientX,clientY:e.clientY});
+ if(pointers.size>=2){
+  if(!gesture)return;
+  const mid=middle(),factor=distance()/Math.max(1,gesture.distance),target=clamp(gesture.zoom*factor,MIN_ZOOM,6);
+  const rect=viewport.getBoundingClientRect(),cx=gesture.mid.x-rect.left,cy=gesture.mid.y-rect.top,nx=mid.x-rect.left,ny=mid.y-rect.top;
+  zoom=target;tx=nx-(cx-gesture.tx)*(target/gesture.zoom);ty=ny-(cy-gesture.ty)*(target/gesture.zoom);transform();return;
+ }
+ if(pan){
+  if(Math.hypot(e.clientX-pan.x,e.clientY-pan.y)>9)pan.moved=true;
+  if(pan.moved){tx=pan.tx+e.clientX-pan.x;ty=pan.ty+e.clientY-pan.y;transform();schedulePdfQuality()}
+  return;
+ }
+ if(drag){const point=norm(e);drag.list.forEach(o=>translateObject(o,point.x-drag.x,point.y-drag.y));drag.x=point.x;drag.y=point.y;paint();return}
+ if(!draft)return;
+ const point=norm(e);draft.x2=point.x;draft.y2=point.y;
+ if(draft.k==='pen'||draft.k==='highlight')draft.pts.push([point.x,point.y]);paint();
 });
-function finish(e){const wasPinching=!!gesture;pointers.delete(e.pointerId);if(wasPinching){draft=null;pan=null;drag=null;if(pointers.size<2){gesture=null;schedulePdfQuality()}paint();return}if(pan){const tap=!pan.moved;pan=null;if(tap&&e.type==='pointerup'&&mode==='navigate'){const link=hitPdfLink(norm(e));if(link)followLink(link)}schedulePdfQuality();return}if(drag){drag=null;return}if(draft){const isTiny=draft.k!=='pen'&&Math.hypot(draft.x-draft.x2,draft.y-draft.y2)<.001;if(!isTiny){items.push(draft);dirty=true;setStatus('Modification non enregistrée.')}draft=null;paint()}}
-ink.addEventListener('pointerup',finish);ink.addEventListener('pointercancel',finish);
-ink.addEventListener('dblclick',e=>{if(mode==='navigate')setZoom(zoom<2?zoom*2:1,e.clientX,e.clientY);else if(mode==='select'){const o=selected();if(o?.k==='text'){const t=prompt('Modifier '+(o.field||'le texte')+' :',o.text||'');if(t!==null){o.text=t.slice(0,250);mutate('Texte modifié')}}}});
+function finish(e){
+ if(!pointers.delete(e.pointerId))return;
+ if(gesture){if(!pointers.size){gesture=null;schedulePdfQuality()}return}
+ if(e.type!=='pointerup'){
+  if(drag)items=JSON.parse(currentState);
+  draft=pan=drag=tapAction=null;paint();return;
+ }
+ if(pan){
+  const {x,y,moved}=pan,dx=e.clientX-x,dy=e.clientY-y;pan=null;
+  if(!moved&&Math.hypot(dx,dy)<=12){const link=hitPdfLink(norm(e));if(link)followLink(link)}
+  else if(e.pointerType==='touch'&&zoom<=1&&baseW*zoom<=viewport.clientWidth&&Math.abs(dx)>=65&&Math.abs(dx)>1.5*Math.abs(dy)){
+   const target=page+(dx<0?1:-1);if(target>=1&&target<=pdf.numPages)goToPage(target);
+  }
+  schedulePdfQuality();return;
+ }
+ if(drag){drag=null;if(JSON.stringify(items)!==currentState)mutate('Annotation déplacée');return}
+ if(tapAction){
+  const action=tapAction;tapAction=null;const point=norm(e);
+  if(!point.inside||Math.hypot(e.clientX-action.x,e.clientY-action.y)>14)return;
+  const object=objectAt(point);
+  if(action.mode==='text'){editText(point,object?.k==='text'?object:null);return}
+  if(object){items=items.filter(o=>o!==object);mutate('Annotation effacée')}
+  else setStatus('Touchez une annotation pour l’effacer.');
+  return;
+ }
+ if(draft){
+  const completed=draft;draft=null;
+  if(Math.hypot(completed.x-completed.x2,completed.y-completed.y2)>=.001){items.push(completed);mutate('Annotation ajoutée')}
+  else paint();
+ }
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])ink.addEventListener(type,finish);
+ink.addEventListener('dblclick',e=>{if(mode==='navigate')setZoom(zoom<2?zoom*2:1,e.clientX,e.clientY);else if(mode==='select'&&selected()?.k==='text')editText(null,selected())});
 viewport.addEventListener('wheel',e=>{if(!e.ctrlKey&&Math.abs(e.deltaY)<5)return;e.preventDefault();setZoom(zoom*(e.deltaY<0?1.12:1/1.12),e.clientX,e.clientY)},{passive:false});
 // Toolbars, symbol forms and the folio picker also resize the viewport without a window resize.
 const viewportObserver=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(!backdrop.isConnected)return;resizeInk();transform();schedulePdfQuality(40)}):null;
 viewportObserver?.observe(viewport);
-minus.onclick=()=>setZoom(zoom/1.4);plus.onclick=()=>setZoom(zoom*1.4);fit.onclick=()=>{zoom=1;tx=ty=0;transform();schedulePdfQuality()};window.addEventListener('resize',()=>{resizeInk();transform();schedulePdfQuality()},{signal:(()=>{const ctl=new AbortController();backdrop._resizeCtl=ctl;return ctl.signal})()});
-let saving=false;
+minus.onclick=()=>setZoom(zoom/1.4);plus.onclick=()=>setZoom(zoom*1.4);fit.onclick=()=>{if(!busy){zoom=1;tx=ty=0;transform();schedulePdfQuality()}};window.addEventListener('resize',()=>{resizeInk();transform();schedulePdfQuality()},{signal:(()=>{const ctl=new AbortController();backdrop._resizeCtl=ctl;return ctl.signal})()});
 save.onclick=async()=>{
  if(!dirty){setStatus('Aucune modification à enregistrer.');return}
  if(saving)return;
@@ -455,27 +585,27 @@ save.onclick=async()=>{
   const content=PREFIX+JSON.stringify(items);
   if(saveAnnotations){
    const saved=await saveAnnotations(page,visibility.value,content,rows);
-   rows=saved.rows;load();setStatus(saved.message);
+   rows=saved.rows;load(true);setStatus(saved.message);
   }else{
    let result;
    if(own)result=await sb.from('annotations').update({content}).eq('id',own.id).eq('author_id',user.id).select().single();
    else result=await sb.from('annotations').insert({document_id:doc.id,author_id:user.id,page,visibility:visibility.value,content}).select().single();
    if(result.error)throw result.error;
    const refreshed=await sb.from('annotations').select('*').eq('document_id',doc.id);
-   if(refreshed.error)throw refreshed.error;rows=refreshed.data||[];load();setStatus('Corrections enregistrées.');
+   if(refreshed.error)throw refreshed.error;rows=refreshed.data||[];load(true);setStatus('Corrections enregistrées.');
   }
  }catch(err){setStatus('Enregistrement impossible : '+err.message,true)}
  finally{
   saving=false;busy=false;
-  controls.forEach(({element,disabled})=>{element.disabled=disabled});refreshSelection();flushNavigation();
+  controls.forEach(({element,disabled})=>{element.disabled=disabled});refreshHistory();refreshSelection();flushNavigation();
  }
 };
 if(refreshAnnotations)window.addEventListener('ew-offline-change',async()=>{
- if(dirty||saving||!backdrop.isConnected)return;
+ if(dirty||busy||pointers.size||!textForm.hidden||!backdrop.isConnected)return;
  try{
   const state=await refreshAnnotations();
-  if(dirty||saving||!backdrop.isConnected)return;
-  if(JSON.stringify(rows)!==JSON.stringify(state.rows)){rows=state.rows;load()}
+  if(dirty||busy||pointers.size||!textForm.hidden||!backdrop.isConnected)return;
+  if(JSON.stringify(rows)!==JSON.stringify(state.rows)){rows=state.rows;load(true)}
   setStatus(state.message);
  }catch(err){setStatus(err.message,true)}
 },{signal:backdrop._resizeCtl.signal});
@@ -486,9 +616,16 @@ backLink.onclick=()=>{const previous=historyStack.at(-1);if(previous)goToPage(pr
 visibility.onchange=()=>{if(dirty&&!confirm('Abandonner les modifications non enregistrées ?')){visibility.value=visibility.value==='shared'?'personal':'shared';return}load()};
 function end(){if(saving)return;if(dirty&&!confirm('Fermer sans enregistrer ?'))return;viewportObserver?.disconnect();clearTimeout(qualityTimer);clearTimeout(prefetchTimer);pageSerial++;cancelDetail();for(const task of renderTasks){try{task.cancel()}catch(_){}}for(const entry of pageCache.values())entry.canvas.width=entry.canvas.height=0;pageCache.clear();detailCanvas.width=detailCanvas.height=0;pdfCanvas.width=pdfCanvas.height=0;ink.width=ink.height=0;loadingTask?.destroy().catch(()=>{});backdrop._resizeCtl?.abort();backdrop.remove();document.body.classList.remove('ew-editing');onClose?.()}
 close.onclick=end;
-try{setStatus('Chargement du schéma…');loadingTask=window.pdfjsLib.getDocument(pdfData?{data:pdfData}:await docUrl(doc));pdf=await loadingTask.promise;if(!backdrop.isConnected)return;folioInput.max=String(pdf.numPages);if(annotationRows){rows=annotationRows}else{const r=await sb.from('annotations').select('*').eq('document_id',doc.id);if(r.error)throw r.error;rows=r.data||[]}page=clamp(Math.trunc(Number(initialPage))||1,1,pdf.numPages);if(readOnly){compare.hidden=!rows.some(r=>decode(r.content)?.length);await renderPage();selectMode('navigate');return}const catalog=catalogRows?{data:catalogRows}:await sb.from('electrical_symbols').select('id,slug,name,category,paths,active').order('category').order('name');if(catalog.error){symbolCatalog=[...BUILTIN_SYMBOLS];setStatus('Symboles intégrés disponibles (connexion bibliothèque momentanément indisponible).')}
+try{
+ loading=busy=true;refreshHistory();progress.hidden=false;progress.removeAttribute('value');
+ setStatus('Chargement du schéma…');
+ const source=pdfData?{data:pdfData}:await docUrl(doc);if(!backdrop.isConnected)return;
+ loadingTask=window.pdfjsLib.getDocument(source);
+ loadingTask.onProgress=({loaded,total})=>{if(total>0&&loaded<total)progress.value=Math.min(100,loaded/total*100);else progress.removeAttribute('value')};
+ pdf=await loadingTask.promise;if(!backdrop.isConnected)return;folioInput.max=String(pdf.numPages);if(annotationRows){rows=annotationRows}else{const r=await sb.from('annotations').select('*').eq('document_id',doc.id);if(r.error)throw r.error;rows=r.data||[]}page=clamp(Math.trunc(Number(initialPage))||1,1,pdf.numPages);if(readOnly){if(await renderPage())selectMode('navigate');return}const catalog=catalogRows?{data:catalogRows}:await sb.from('electrical_symbols').select('id,slug,name,category,paths,active').order('category').order('name');if(catalog.error){symbolCatalog=[...BUILTIN_SYMBOLS];setStatus('Symboles intégrés disponibles (connexion bibliothèque momentanément indisponible).')}
 else{const fromDb=catalog.data||[];symbolCatalog=mergeCatalog(fromDb);}
-renderCatalog();await renderPage();selectMode('navigate')}catch(e){setStatus('Erreur de chargement : '+e.message,true)}
+renderCatalog();if(await renderPage())selectMode('navigate');
+ if(refreshCatalog)refreshCatalog().then(fresh=>{if(fresh&&backdrop.isConnected&&!catalogManaged){symbolCatalog=mergeCatalog(fresh);renderCatalog()}}).catch(console.error);}catch(e){if(backdrop.isConnected)setStatus('Erreur de chargement : '+e.message,true)}finally{loading=busy=false;progress.hidden=true;refreshHistory()}
 }
 function mergeCatalog(rows=[]){return [...rows.filter(s=>Array.isArray(s.paths)&&s.paths.length),...BUILTIN_SYMBOLS.filter(s=>!rows.some(r=>r.slug===s.slug))]}
 window.EW_PDF_EDITOR={open,exportCorrections,catalog:mergeCatalog,drawSymbol:renderSym};

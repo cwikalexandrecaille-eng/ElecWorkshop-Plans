@@ -153,3 +153,13 @@ body .ew-editor-compare button[aria-pressed="true"]{background:#424850!important
 @media(max-width:580px){.ew-symbol-metadata{grid-template-columns:1fr 1fr;align-items:end;gap:8px}.ew-symbol-metadata label{font-size:12px}.ew-symbol-head{flex-wrap:wrap}.ew-symbol-manager-panel{padding-top:max(8px,env(safe-area-inset-top))}}
 
 .ew-drawing-tools{flex-wrap:nowrap;overflow-x:auto;padding-bottom:5px}.ew-drawing-tools button{flex:none}.ew-drawing-settings input[type=number]{width:64px;padding:8px;font-size:16px}.ew-drawing-settings input[type=text]{flex:1;max-width:none}.ew-symbol-metadata label{margin-bottom:0}
+
+.ew-editor-progress{flex:none;width:100%;height:4px;accent-color:#59616a}
+.ew-editor-progress[hidden],.ew-editor-text-form[hidden]{display:none}
+.ew-editor-text-form{flex:none;display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:8px 12px;background:#fff;border-top:1px solid var(--ew-border)}
+.ew-editor-text-form label{flex:1 1 190px;font-size:13px}
+.ew-editor-text-form input{display:block;width:100%;min-height:44px;font-size:16px!important;margin:3px 0 0}
+.ew-editor-text-form button,.ew-editor-toolbar button,.ew-editor-pages button,.ew-zoom-controls button{min-height:44px}
+.ew-editor-toolbar button:disabled{opacity:.42}
+.ew-zoom-controls output{font-size:12px;min-width:40px;text-align:center}
+.ew-editor-backdrop:has(.ew-editor-text-form:not([hidden])) .ew-editor-options{display:none}
