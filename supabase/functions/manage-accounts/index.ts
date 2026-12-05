@@ -9,6 +9,17 @@ const cors = {
   "Cache-Control": "no-store",
 };
 
+const accountId = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+function validPassword(password: unknown): password is string {
+  return typeof password === "string" && Array.from(password).length >= 10 &&
+    new TextEncoder().encode(password).length <= 72;
+}
+
+function provisionalPasswordMetadata() {
+  return { ew_password_setup: crypto.randomUUID() };
+}
+
 function reply(status: number, data: Record<string, unknown>) {
   return Response.json(data, { status, headers: cors });
 }
@@ -41,6 +52,28 @@ Deno.serve(async (request) => {
     return reply(400, { error: "Formulaire illisible." });
   }
   if (!input || typeof input !== "object") return reply(400, { error: "Formulaire incomplet." });
+  if (input.action === "reset_password") {
+    if (typeof input.id !== "string" || !accountId.test(input.id) || !validPassword(input.password)) {
+      return reply(400, { error: "Indiquez un compte et un mot de passe provisoire de 10 caractères minimum (72 octets maximum)." });
+    }
+
+    const target = await admin.from("profiles").select("id").eq("id", input.id)
+      .in("role", roles).is("trashed_at", null).maybeSingle();
+    if (target.error) return reply(503, { error: "Impossible de vérifier le compte." });
+    if (!target.data) return reply(404, { error: "Ce compte ne peut pas être modifié ici." });
+
+    const reset = await admin.auth.admin.updateUserById(target.data.id, {
+      password: input.password,
+      app_metadata: provisionalPasswordMetadata(),
+    });
+    if (reset.error) return reply(400, {
+      error: reset.error.code === "weak_password"
+        ? "Choisissez un mot de passe moins facile à deviner."
+        : "Le mot de passe provisoire n’a pas pu être défini.",
+    });
+    return reply(200, { id: target.data.id });
+  }
+
   const name = typeof input.full_name === "string" ? input.full_name.trim() : "";
   const role = input.role;
   const permissions = input.permissions;
@@ -69,7 +102,7 @@ Deno.serve(async (request) => {
     profile.allowed_affair_ids = [];
   }
   if (input.action === "update") {
-    if (typeof input.id !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(input.id) ||
+    if (typeof input.id !== "string" || !accountId.test(input.id) ||
         typeof input.active !== "boolean") return reply(400, { error: "Compte ou état invalide." });
     const saved = await admin.from("profiles").update({ ...profile, active: input.active })
       .eq("id", input.id).in("role", roles).is("trashed_at", null).select("id").maybeSingle();
@@ -81,7 +114,7 @@ Deno.serve(async (request) => {
   if (input.action !== "create") return reply(400, { error: "Action inconnue." });
   const username = typeof input.username === "string" ? input.username.trim().toLowerCase() : "";
   const password = typeof input.password === "string" ? input.password : "";
-  if (!/^[a-z0-9._-]{3,40}$/.test(username) || password.length < 10 || new TextEncoder().encode(password).length > 72) {
+  if (!/^[a-z0-9._-]{3,40}$/.test(username) || !validPassword(password)) {
     return reply(400, { error: "Utilisez un identifiant de 3 à 40 caractères et un mot de passe de 10 caractères minimum (72 octets maximum)." });
   }
 
@@ -89,6 +122,7 @@ Deno.serve(async (request) => {
     email: username + "@elecworkshop.invalid",
     password,
     email_confirm: true,
+    app_metadata: provisionalPasswordMetadata(),
   });
   if (created.error || !created.data.user) {
     const exists = ["email_exists", "user_already_exists"].includes(created.error?.code || "");

@@ -141,13 +141,71 @@ function showLogin(){sessionBar.innerHTML='';if(!sb){main('<section class="card 
  main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWorkshop <span>Plans</span></strong></div><div class="ew-login-intro"><h1>Bienvenue</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWorkshop Plans</p></section></div>`);
  $('#ew-password-toggle').onclick=()=>{const x=$('#ew-login-pass');x.type=x.type==='password'?'text':'password'};
  $('#loginForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const r=await sb.auth.signInWithPassword({email:String(f.get('username')||'').trim().toLowerCase()+'@elecworkshop.invalid',password:f.get('password')});if(r.error)throw r.error;await storeDeviceMode(f.has('personalDevice'));await signedIn()}catch(ex){$('#loginError').hidden=false;$('#loginError').textContent=ex.message}}}
+function validAccountPassword(value){
+ return Array.from(value).length>=10&&new TextEncoder().encode(value).length<=72;
+}
+function showPasswordSetup(){
+ currentUser=null;profile=null;window.EW_OFFLINE?.logout();
+ sessionBar.innerHTML='';
+ main(`<div class="ew-login"><section class="ew-login-card">
+ <div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWorkshop <span>Plans</span></strong></div>
+ <div class="ew-login-intro"><h1>Choisis ton mot de passe</h1><p>Remplace le mot de passe provisoire pour accéder à ton compte.</p></div>
+ <form id="ew-password-setup" class="ew-login-form">
+  <label for="ew-personal-password">Nouveau mot de passe</label>
+  <input id="ew-personal-password" type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="72" aria-describedby="ew-password-rule">
+  <label for="ew-confirm-password">Confirmer le mot de passe</label>
+  <input id="ew-confirm-password" type="password" name="confirmation" autocomplete="new-password" required minlength="10" maxlength="72">
+  <small id="ew-password-rule" class="muted">Au moins 10 caractères.</small>
+  <p class="error" role="alert" hidden></p>
+  <button type="submit" class="ew-login-submit">Enregistrer et continuer</button>
+  <button type="button" class="secondary" id="ew-password-signout">Revenir à la connexion</button>
+ </form></section></div>`);
+ const form=$('#ew-password-setup'),button=$('button[type=submit]',form),message=$('[role=alert]',form),back=$('#ew-password-signout',form);
+ let changed=false;
+ back.onclick=async()=>{
+  back.disabled=button.disabled=true;message.hidden=true;
+  try{
+   const result=await sb.auth.signOut({scope:'local'});
+   if(result.error)throw result.error;
+   showLogin();
+  }catch(err){message.textContent=err.message;message.hidden=false;back.disabled=button.disabled=false}
+ };
+ form.onsubmit=async e=>{
+  e.preventDefault();button.disabled=back.disabled=true;message.hidden=true;
+  try{
+   if(!changed){
+    const value=$('#ew-personal-password',form).value,confirmation=$('#ew-confirm-password',form).value;
+    if(!validAccountPassword(value))throw Error('Choisis au moins 10 caractères, sans dépasser 72 octets.');
+    if(value!==confirmation)throw Error('Les mots de passe ne correspondent pas.');
+    const {error:authError}=await sb.auth.updateUser({password:value});
+    if(authError){
+     const errors={
+      same_password:'Choisis un mot de passe différent du mot de passe provisoire.',
+      weak_password:'Choisis un mot de passe moins facile à deviner.',
+      reauthentication_needed:'Reviens à la connexion et reconnecte-toi avec ton mot de passe provisoire.',
+      session_not_found:'Ta session a expiré. Reviens à la connexion.',
+     };
+     throw Error(errors[authError.code]||'Le mot de passe n’a pas pu être enregistré. Réessaie.');
+    }
+    changed=true;
+    $$('input',form).forEach(input=>{input.value='';input.disabled=true});
+    button.textContent='Continuer';
+   }
+   await signedIn();
+  }catch(err){message.textContent=err.message;message.hidden=false}
+  finally{button.disabled=back.disabled=false}
+ };
+}
 function connectionError(err){return /fetch|network|timeout|délai/i.test(err?.message||'')||err?.name==='AuthRetryableFetchError'}
 async function authRequest(request){
  let timer;
  try{return await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Délai de connexion dépassé.')),8000)})])}
  finally{clearTimeout(timer)}
 }
-async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&&connectionError(s.error))throw s.error;if(s.error||!s.data.user){window.EW_OFFLINE?.logout();showLogin();return}currentUser=s.data.user;
+async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&&connectionError(s.error))throw s.error;if(s.error||!s.data.user){window.EW_OFFLINE?.logout();showLogin();return}
+ const passwordSetup=s.data.user.app_metadata?.ew_password_setup;
+ if(passwordSetup&&passwordSetup!=='complete'){showPasswordSetup();return}
+ currentUser=s.data.user;
  const r=await sb.from('profiles').select('*').eq('id',currentUser.id).single();if(r.error||!r.data?.active){await signOutDevice();showLogin();alertBox('Compte sans profil actif : contactez l’administrateur.',true);return}profile=r.data;
  lastTouch=savedActivity();
  if(!personalDevice&&(!lastTouch||Date.now()-lastTouch>=idleLimit)){lastTouch=0;await checkInactivity();return}
@@ -527,6 +585,35 @@ function renderAccounts(){
  $('#createAccount',view).onclick=()=>openAccountForm();
  $$('[data-account-id]',view).forEach(b=>b.onclick=()=>openAccountForm(people.find(p=>p.id===b.dataset.accountId)));
 }
+async function manageAccount(body){
+ const result=await sb.functions.invoke('manage-accounts',{body});
+ if(result.error){
+  const info=await result.error.context?.json?.().catch(()=>null);
+  throw Error(info?.error||'Service de comptes indisponible. Réessayez.');
+ }
+ return result.data;
+}
+function openPasswordReset(person,parent){
+ if(!canManageAccounts())return;
+ const m=modal(`<h2>Réinitialiser le mot de passe</h2>
+  <p><strong>${esc(person.full_name)}</strong>${person.username?' · '+esc(person.username):''}</p>
+  <p>Choisis un mot de passe provisoire à lui communiquer. Ses sessions en ligne seront fermées et la prochaine connexion lui demandera de choisir son mot de passe.</p>
+  <form><label for="ew-reset-password">Mot de passe provisoire</label>
+  <input id="ew-reset-password" type="password" name="password" required minlength="10" maxlength="72" autocomplete="new-password">
+  <button type="submit">Définir le mot de passe provisoire</button>
+  <p class="error" role="alert" hidden></p></form>`);
+ const form=$('form',m),button=$('button[type=submit]',form),message=$('[role=alert]',form),input=$('#ew-reset-password',form);
+ form.onsubmit=async e=>{
+  e.preventDefault();button.disabled=true;message.hidden=true;
+  try{
+   if(!validAccountPassword(input.value))throw Error('Choisis au moins 10 caractères, sans dépasser 72 octets.');
+   await manageAccount({action:'reset_password',id:person.id,password:input.value});
+   m.remove();parent.remove();
+   alertBox('Mot de passe réinitialisé. Le compte devra le remplacer à sa prochaine connexion.');
+  }catch(err){message.textContent=err.message;message.hidden=false}
+  finally{button.disabled=false}
+ };
+}
 function openAccountForm(person){
  if(!canManageAccounts())return;
  const role=person?.role||'cableur';
@@ -535,13 +622,13 @@ function openAccountForm(person){
  <label for="accountName">Nom de la personne</label><input id="accountName" name="full_name" required maxlength="100" value="${esc(person?.full_name||'')}" autocomplete="off">
  ${person?'':`<label for="accountUsername">Identifiant de connexion</label>
  <input id="accountUsername" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" placeholder="prenom.nom" autocapitalize="none" spellcheck="false" autocomplete="off">
- <label for="accountPassword">Mot de passe initial</label><input id="accountPassword" name="password" type="password" required minlength="10" maxlength="72" autocomplete="new-password">`}
+ <label for="accountPassword">Mot de passe provisoire</label><input id="accountPassword" name="password" type="password" required minlength="10" maxlength="72" autocomplete="new-password"><small class="muted">L’utilisateur choisira son mot de passe dès sa première connexion.</small>`}
  <label for="accountRole">Profil</label><select id="accountRole" name="role">${Object.entries(accountRoles).map(([value,label])=>`<option value="${value}" ${role===value?'selected':''}>${label}</option>`).join('')}</select>
  <label for="accountAccessMode">Affaires accessibles</label><select id="accountAccessMode"><option value="all">Toutes les affaires</option><option value="selected">Uniquement les affaires sélectionnées</option></select>
  <fieldset id="accountAffairs"><legend>Chantiers autorisés</legend><p class="small muted">Sans sélection, aucun chantier n’est accessible. Vous pourrez modifier cette liste ensuite.</p>${data.affairs.map(a=>`<label class="row"><input type="checkbox" name="allowed_affairs" value="${esc(a.id)}" ${person?.allowed_affair_ids?.includes(a.id)?'checked':''}> ${esc(a.name)} · ${esc(data.clients.find(c=>c.id===a.client_id)?.name||'')} · ${esc(a.year)}</label>`).join('')||'<p>Aucune affaire disponible.</p>'}</fieldset>
  <fieldset><legend>Droits individuels</legend>${Object.entries(permissionLabels).map(([value,label])=>`<label class="row"><input type="checkbox" name="permissions" value="${value}"> ${label}</label>`).join('')}</fieldset>
  ${person?`<label class="row"><input type="checkbox" name="active" ${person.active?'checked':''}> Compte actif</label>`:''}
- <button type="submit">${person?'Enregistrer les droits':'Créer le compte'}</button> ${person?'<button type="button" class="secondary" id="trashAccount">Supprimer le compte</button>':''}<p class="error" data-account-error hidden role="alert"></p></form>`);
+ <button type="submit">${person?'Enregistrer les droits':'Créer le compte'}</button> ${person?'<button type="button" class="secondary" id="resetAccountPassword">Réinitialiser le mot de passe</button> <button type="button" class="secondary" id="trashAccount">Supprimer le compte</button>':''}<p class="error" data-account-error hidden role="alert"></p></form>`);
  const form=$('#ew-account-form',m),roles=$('#accountRole',form),checks=$$('[name="permissions"]',form);
  const setRights=rights=>checks.forEach(input=>{input.checked=rights.includes(input.value)});
  setRights(person?Object.keys(permissionLabels).filter(key=>hasPermission(key,{...person,active:true})):accountDefaults[role]);
@@ -549,6 +636,7 @@ function openAccountForm(person){
  access.value=Array.isArray(person?.allowed_affair_ids)||(!person&&role==='terrain')?'selected':'all';
  const showAffairs=()=>{affairChoices.hidden=access.value!=='selected'};access.onchange=showAffairs;showAffairs();
  roles.onchange=()=>{setRights(accountDefaults[roles.value]);if(!person){access.value=roles.value==='terrain'?'selected':'all';showAffairs()}};
+ if(person)$('#resetAccountPassword',m).onclick=()=>openPasswordReset(person,m);
  if(person)$('#trashAccount',m).onclick=()=>changeTrash('account',person.id,person.full_name,true,()=>m.remove());
  form.onsubmit=async e=>{
   e.preventDefault();const payload=new FormData(form),button=$('button[type=submit]',form),message=$('[data-account-error]',form);
@@ -556,15 +644,14 @@ function openAccountForm(person){
   try{
    const body={action:person?'update':'create',full_name:payload.get('full_name'),role:roles.value,permissions:payload.getAll('permissions'),allowed_affair_ids:access.value==='selected'?payload.getAll('allowed_affairs'):null};
    if(person)Object.assign(body,{id:person.id,active:payload.has('active')});
-   else Object.assign(body,{username:payload.get('username'),password:payload.get('password')});
-   const result=await sb.functions.invoke('manage-accounts',{body});
-   if(result.error){
-    const info=await result.error.context?.json?.().catch(()=>null);
-    throw Error(info?.error||'Service de comptes indisponible. Réessayez.');
+   else {
+    if(!validAccountPassword(payload.get('password')))throw Error('Choisis au moins 10 caractères, sans dépasser 72 octets.');
+    Object.assign(body,{username:payload.get('username'),password:payload.get('password')});
    }
+   await manageAccount(body);
    m.remove();
    try{data.profiles=await q('profiles');renderAccounts()}catch(err){error(err)}
-   alertBox(person?'Compte mis à jour.':'Compte créé.');
+   alertBox(person?'Compte mis à jour.':'Compte créé. L’utilisateur choisira son mot de passe à la première connexion.');
   }catch(err){message.textContent=err.message;message.hidden=false}finally{button.disabled=false}
  }
 }
