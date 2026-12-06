@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  if (window.parent !== window && new URLSearchParams(location.search).has('ew-role')) return;
+  if (window.parent !== window && new URLSearchParams(location.search).has('ew-view')) return;
   const current = document.querySelector('meta[name="ew-build"]')?.content;
   if (!/^[a-f0-9]{40}$/.test(current || '')) return;
   const root = new URL('./', location.href);
