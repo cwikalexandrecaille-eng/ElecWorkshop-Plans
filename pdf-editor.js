@@ -651,9 +651,44 @@ prev.onclick=()=>goToPage((queuedNavigation?.number||navigationTarget||page)-1);
 pageLabel.onclick=()=>{pagePicker.hidden=!pagePicker.hidden;displayPageLabel(currentFolio);if(!pagePicker.hidden)folioInput.focus()};
 pagePicker.onsubmit=async e=>{e.preventDefault();try{const number=folioMode.value==='folio'?(setStatus('Recherche du folio…'),await findFolio(folioInput.value)):Number(folioInput.value);await goToPage(number,{recordHistory:true})}catch(error){setStatus(error.message,true)}};folioCancel.onclick=()=>{pagePicker.hidden=true};
 backLink.onclick=()=>{const previous=historyStack.at(-1);if(previous)goToPage(previous.page,{restore:previous,back:true})};
-visibility.onchange=()=>{if(dirty&&!confirm('Abandonner les modifications non enregistrées ?')){visibility.value=visibility.value==='shared'?'personal':'shared';return}load()};
-function end(){if(saving)return;if(dirty&&!confirm('Fermer sans enregistrer ?'))return;viewportObserver?.disconnect();clearTimeout(qualityTimer);clearTimeout(prefetchTimer);pageSerial++;cancelDetail();for(const task of renderTasks){try{task.cancel()}catch(_){}}for(const entry of pageCache.values())entry.canvas.width=entry.canvas.height=0;pageCache.clear();detailCanvas.width=detailCanvas.height=0;pdfCanvas.width=pdfCanvas.height=0;ink.width=ink.height=0;loadingTask?.destroy().catch(()=>{});backdrop._resizeCtl?.abort();backdrop.remove();document.body.classList.remove('ew-editing');onClose?.()}
-close.onclick=end;
+function stagedText(){
+ return !textForm.hidden&&textTarget&&textInput.value.trim()!==(textTarget.item?.text||'');
+}
+let choosing=false;
+async function leaveChanges(continuation){
+ if(saving||choosing)return;
+ if(dirty||stagedText()){
+  choosing=true;
+  const choice=window.EW_UNSAVED?await window.EW_UNSAVED.ask():confirm('Fermer sans enregistrer ?')?'discard':'cancel';
+  choosing=false;
+  if(!backdrop.isConnected||choice==='cancel')return;
+  if(choice==='save'){
+   if(stagedText()){
+    if(!textInput.value.trim()||!textForm.reportValidity()){
+     setStatus('Saisis un texte avant de l’enregistrer.',true);textInput.focus();return;
+    }
+    textForm.requestSubmit();
+   }
+   await save.onclick();
+   if(dirty)return;
+  }
+ }
+ continuation();
+}
+visibility.onchange=()=>{
+ const next=visibility.value;
+ visibility.value=next==='shared'?'personal':'shared';
+ leaveChanges(()=>{cancelText();visibility.value=next;load()});
+};
+function end(){
+ viewportObserver?.disconnect();clearTimeout(qualityTimer);clearTimeout(prefetchTimer);pageSerial++;cancelDetail();
+ for(const task of renderTasks){try{task.cancel()}catch(_){}}
+ for(const entry of pageCache.values())entry.canvas.width=entry.canvas.height=0;
+ pageCache.clear();detailCanvas.width=detailCanvas.height=0;pdfCanvas.width=pdfCanvas.height=0;ink.width=ink.height=0;
+ loadingTask?.destroy().catch(()=>{});backdrop._resizeCtl?.abort();backdrop.remove();
+ document.body.classList.remove('ew-editing');onClose?.();
+}
+close.onclick=()=>leaveChanges(end);
 try{
  loading=busy=true;refreshHistory();progress.hidden=false;progress.removeAttribute('value');
  setStatus('Chargement du schéma…');

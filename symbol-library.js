@@ -29,8 +29,19 @@ async function open({sb,user}){
   if(!list.children.length)list.append(el('p',deleted?'Aucun symbole supprimé.':'Aucun symbole dans cette sélection.'));
  }
  search.oninput=renderList;category.onchange=renderList;
- function leaveDraft(){if(saving)return false;return!dirty||confirm('Quitter le dessin sans enregistrer ?')}
- function browse(){if(!leaveDraft())return;draft=null;dirty=false;design.hidden=true;listView.hidden=false;message('')}
+ let choosing=false;
+ async function leaveDraft(continuation){
+  if(saving||choosing)return;
+  if(dirty){
+   choosing=true;
+   const choice=window.EW_UNSAVED?await window.EW_UNSAVED.ask():confirm('Quitter le dessin sans enregistrer ?')?'discard':'cancel';
+   choosing=false;
+   if(choice==='cancel')return;
+   if(choice==='save'){await saveDraft();if(dirty)return}
+  }
+  continuation();
+ }
+ function browse(){return leaveDraft(()=>{draft=null;dirty=false;design.hidden=true;listView.hidden=false;message('')})}
  async function write(s,payload){
   if(s?.id&&!String(s.id).startsWith('builtin:')){
    const r=await sb.from('electrical_symbols').update(payload).eq('id',s.id).eq('name',s.name).eq('category',s.category).eq('active',s.active!==false).eq('paths',JSON.stringify(s.paths)).select().single();
@@ -90,7 +101,7 @@ async function open({sb,user}){
   lock(true);try{acceptSaved(await write(original,{name,category:cat,paths:copy(paths),active:true}));dirty=false;draft=null;design.hidden=true;listView.hidden=false;message('Symbole enregistré et disponible dans la bibliothèque partagée.')}catch(e){message(e.message,true)}finally{lock(false)}
  }
  let resolveClosed;const closed=new Promise(resolve=>resolveClosed=resolve);
- function finish(){if(!leaveDraft())return;backdrop.remove();resolveClosed(rows)}
+ function finish(){return leaveDraft(()=>{backdrop.remove();resolveClosed(rows)})}
  try{await load()}catch(e){backdrop.remove();throw e}return closed;
 }
 window.EW_SYMBOLS={open};

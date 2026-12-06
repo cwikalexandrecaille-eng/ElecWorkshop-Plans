@@ -289,3 +289,13 @@ body .modal button{font-size:13px!important}
 .ew-label-form fieldset>button,.ew-label-export button{min-height:44px}
 .ew-label-message{min-height:1.5em;margin:10px 0 3px;color:#2b4d65}
 .ew-label-export{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+
+.ew-unsaved-dialog {
+ box-sizing:border-box;width:min(420px,calc(100% - 32px));max-width:none;
+ padding:20px;border:1px solid #dce5ed;border-radius:16px;background:white;color:#1b2b3a;
+}
+.ew-unsaved-dialog::backdrop {background:#0e223581}
+.ew-unsaved-dialog h2 {margin:0 0 8px;font-size:21px}
+.ew-unsaved-dialog p {margin:0 0 16px}
+.ew-unsaved-actions {display:grid;gap:8px}
+.ew-unsaved-actions button {min-height:44px;width:100%;margin:0}

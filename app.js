@@ -463,7 +463,67 @@ function renderFolders(){const v=$('#view');v.innerHTML=`<div class="ew-screen-t
   }
  }
 }
-function modal(html){const bg=document.createElement('div');bg.className='modal-bg';bg.innerHTML=`<div class="modal"><div class="row between"><b>ElecWorkshop Plans</b><button class="secondary" data-close>Fermer</button></div>${html}</div>`;document.body.appendChild(bg);bg.querySelector('[data-close]').onclick=()=>bg.remove();bg.addEventListener('click',e=>{if(e.target===bg)bg.remove()});return bg}
+function askUnsaved(saveLabel='Enregistrer'){
+ const existing=document.querySelector('.ew-unsaved-dialog[open]');
+ if(existing)return Promise.resolve('cancel');
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog');
+  dialog.className='ew-unsaved-dialog';
+  dialog.setAttribute('aria-label','Modifications non enregistrées');
+  dialog.innerHTML=`<h2>Modifications non enregistrées</h2>
+   <p>Veux-tu les enregistrer avant de fermer ?</p>
+   <div class="ew-unsaved-actions">
+    <button type="button" data-choice="save">${esc(saveLabel)}</button>
+    <button type="button" class="secondary" data-choice="discard">Fermer sans enregistrer</button>
+    <button type="button" class="secondary" data-choice="cancel" autofocus>Annuler</button>
+   </div>`;
+  let answer='cancel';
+  dialog.addEventListener('click',event=>{
+   const button=event.target.closest('[data-choice]');
+   if(button){answer=button.dataset.choice;dialog.close()}
+  });
+  dialog.addEventListener('close',()=>{dialog.remove();resolve(answer)},{once:true});
+  document.body.append(dialog);dialog.showModal();
+ });
+}
+window.EW_UNSAVED={ask:askUnsaved};
+function snapshotForm(form){
+ return JSON.stringify([...form.elements].filter(el=>el.matches('input:not([type=hidden]),textarea,select')).map(el=>{
+  if(el.type==='checkbox'||el.type==='radio')return el.checked;
+  if(el.type==='file')return [...el.files].map(f=>[f.name,f.lastModified,f.size]);
+  if(el.multiple)return [...el.selectedOptions].map(option=>option.value);
+  return el.value;
+ }));
+}
+function modal(html){
+ const bg=document.createElement('div');
+ bg.className='modal-bg';
+ bg.innerHTML=`<div class="modal"><div class="row between"><b>ElecWorkshop Plans</b><button type="button" class="secondary" data-close>Fermer</button></div>${html}</div>`;
+ document.body.appendChild(bg);
+ const initial=new Map();
+ queueMicrotask(()=>{$$('form',bg).forEach(form=>initial.set(form,snapshotForm(form)))});
+ let asking=false;
+ async function close(){
+  if(asking)return;
+  const form=$$('form',bg).find(f=>!f.matches('[data-close-ignore]')&&initial.has(f)&&snapshotForm(f)!==initial.get(f));
+  const options=bg.closeOptions;
+  const submit=form&&[...form.elements].find(el=>el.type==='submit');
+  if(options?.busy?.()||submit?.disabled)return;
+  if(!(options?options.dirty():form)){bg.remove();return}
+  asking=true;
+  const choice=await askUnsaved(options?.saveLabel);
+  asking=false;
+  if(!bg.isConnected)return;
+  if(choice==='discard')bg.remove();
+  if(choice==='save'){
+   if(options?.save)await options.save();
+   else if(form)form.requestSubmit(submit);
+  }
+ }
+ $('[data-close]',bg).onclick=close;
+ bg.addEventListener('click',e=>{if(e.target===bg)close()});
+ return bg;
+}
 function affairActions(a){
  return `<div class="toolbar ew-affair-actions"><button type="button" class="secondary" data-site-link="${esc(a.id)}">Lien du chantier</button>${a.referent_id?`<button type="button" class="secondary" data-site-messages="${esc(a.id)}">${a.referent_id===currentUser.id?'Messages du chantier':'Écrire au référent'}</button>`:''}</div>`;
 }
@@ -480,7 +540,11 @@ function openAffairMessages(affair){
  <form><label for="siteMessage">Message</label><textarea id="siteMessage" maxlength="2000" rows="3" required></textarea><button type="submit">Envoyer</button></form>
  <p class="muted" role="status">Chargement…</p>`);
  const area=$('.ew-site-messages',m),form=$('form',m),picker=$('select',m),input=$('textarea',m),status=$('[role=status]',m),send=$('form button',m);
- let rows=[],participant=isReferent?null:owner,request=0,renderedKey='';
+ let rows=[],participant=isReferent?null:owner,request=0,renderedKey='',closeAfterSend=false;
+ m.closeOptions={dirty:()=>!!input.value.trim(),busy:()=>send.disabled,saveLabel:'Envoyer et fermer',save:()=>{
+  if(!participant||!form.reportValidity())return;
+  closeAfterSend=true;form.requestSubmit();
+ }};
  if(isReferent){$('#threadPicker',m).hidden=false;form.hidden=true}
  function renderMessages(){
   const thread=rows.filter(row=>row.participant_id===participant).slice().reverse();
@@ -518,9 +582,10 @@ function openAffairMessages(affair){
   try{
    const result=await sb.from('affair_messages').insert({affair_id:affair.id,referent_id:affair.referent_id,participant_id:receiver,content});
    if(result.error)throw result.error;
-   input.value='';await refresh();
+   input.value='';
+   if(closeAfterSend)m.remove();else await refresh();
   }catch(err){status.textContent=err.message||'Le message n’a pas été envoyé.'}
-  finally{send.disabled=picker.disabled=input.disabled=false}
+  finally{closeAfterSend=false;send.disabled=picker.disabled=input.disabled=false}
  };
  refresh();
  const interval=setInterval(()=>{if(!m.isConnected||currentUser?.id!==owner){clearInterval(interval);m.remove();return}if(!document.hidden&&!send.disabled)refresh()},8000);
@@ -557,7 +622,7 @@ function parseAppQr(value){
  return null;
 }
 function openScanner(){
- const m=modal('<h2>Scanner un QR code</h2><video class="ew-qr-camera" playsinline muted></video><p role="status">Autorise l’accès à l’appareil photo.</p><form><label for="scanLink">Ou coller le lien du QR</label><input id="scanLink" type="url" required><button>Ouvrir</button></form>');
+ const m=modal('<h2>Scanner un QR code</h2><video class="ew-qr-camera" playsinline muted></video><p role="status">Autorise l’accès à l’appareil photo.</p><form data-close-ignore><label for="scanLink">Ou coller le lien du QR</label><input id="scanLink" type="url" required><button>Ouvrir</button></form>');
  const video=$('video',m),status=$('[role=status]',m),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
  const owner=currentUser.id;
  let stream,frame,closed=false,last=0;
@@ -603,6 +668,26 @@ function openScanner(){
 }
 
 function openCreateAffair(){if(roleContext)return;if(!isCreator())return;let stage=0,model={client:'',end:'',year:String(new Date().getFullYear()),affair:'',referent:'',cabinets:['']};const m=modal('<div id="wizard"></div>');const w=$('#wizard',m);
+ const draftKey='ew-new-affair-draft:'+currentUser.id,draftStorage=personalDevice?localStorage:sessionStorage;
+ let wizardDirty=false,captureStep=()=>{};
+ try{
+  const draft=JSON.parse(draftStorage.getItem(draftKey)||'null');
+  if(draft?.model&&Array.isArray(draft.model.cabinets)&&Number.isInteger(draft.stage)&&draft.stage>=0&&draft.stage<=5){
+   model=draft.model;stage=draft.stage;
+  }
+ }catch(_){}
+ for(const event of ['input','change'])w.addEventListener(event,()=>{wizardDirty=true});
+ w.addEventListener('click',event=>{if(event.target.closest('#plus,[data-remove]'))wizardDirty=true});
+ m.closeOptions={dirty:()=>wizardDirty,busy:()=>stage===5&&$('#next',w)?.disabled,
+  save:()=>{
+   captureStep();
+   if(stage===5){$('#next',w)?.click();return}
+   try{
+    draftStorage.setItem(draftKey,JSON.stringify({stage,model}));
+    m.remove();alertBox('Brouillon enregistré sur cet appareil.');
+   }catch(_){alertBox('Impossible d’enregistrer le brouillon sur cet appareil.',true)}
+  }
+ };
  const stages=['Client','Client du client (facultatif)','Année','Affaire et référent','Armoires / coffrets','Confirmation'];
  const renderStep=()=>{w.innerHTML=`<h2>${stage+1}/6 — ${stages[stage]}</h2><div id="stepContent"></div><div class="toolbar" style="margin-top:16px"><button class="secondary" id="prev" ${stage===0?'disabled':''}>Retour</button><button id="next">${stage===5?'Créer les armoires':'Suivant'}</button></div>`;const content=$('#stepContent',w),opt=(arr,selected)=>arr.map(x=>`<option value="${esc(x.id)}" ${selected===x.id?'selected':''}>${esc(x.name)}</option>`).join('');
  if(stage===0)content.innerHTML=`<label>Choisir un client existant ou saisir un nouveau nom</label><select id="existingClient"><option value="">Nouveau client</option>${opt(data.clients,model.client)}</select><input id="newClient" placeholder="Nom du client" value="${esc(data.clients.some(c=>c.id===model.client)?'':model.client)}">`;
@@ -611,8 +696,9 @@ function openCreateAffair(){if(roleContext)return;if(!isCreator())return;let sta
  if(stage===3)content.innerHTML=`<label>Nom de l'affaire (souvent le nom du client)</label><input id="affair" value="${esc(model.affair)}" placeholder="Nom de l'affaire"><label>Référent / bureau d'études</label><select id="ref"><option value="">À attribuer plus tard</option>${opt(data.profiles.filter(p=>hasPermission('review',p)&&!isManager(p)).map(p=>({...p,name:p.full_name})),model.referent)}</select>`;
  if(stage===4){content.innerHTML=`<p class="muted">Une case par défaut. Ajoutez autant d'armoires ou coffrets que nécessaire.</p><div id="cabinetFields"></div><button class="secondary" id="plus">+ Ajouter une armoire / un coffret</button>`;const draw=()=>{$('#cabinetFields',w).innerHTML=model.cabinets.map((n,i)=>`<div class="row field"><input data-cabname="${i}" style="flex:1;min-width:180px" placeholder="TGBT, TD1, Coffret régulation…" value="${esc(n)}"><button data-remove="${i}" class="danger" ${model.cabinets.length===1?'disabled':''}>×</button></div>`).join('');$$('[data-cabname]',w).forEach(el=>el.oninput=()=>model.cabinets[+el.dataset.cabname]=el.value);$$('[data-remove]',w).forEach(el=>el.onclick=()=>{model.cabinets.splice(+el.dataset.remove,1);draw()})};draw();$('#plus',w).onclick=()=>{model.cabinets.push('');draw()}}
  if(stage===5)content.innerHTML=`<p><b>Client :</b> ${esc(data.clients.find(c=>c.id===model.client)?.name||model.client)}</p><p><b>Client final :</b> ${esc(model.end||'Aucun')}</p><p><b>Année :</b> ${esc(model.year)}</p><p><b>Affaire :</b> ${esc(model.affair)}</p><p><b>Armoires :</b> ${model.cabinets.map(esc).join(' · ')}</p><p class="success">Un QR code sera généré pour chaque armoire même sans PDF.</p>`;
- $('#prev',w).onclick=()=>{readStep();stage=Math.max(0,stage-1);renderStep()};$('#next',w).onclick=async()=>{readStep();if(stage===0&&!model.client.trim())return alert('Indiquez un client.');if(stage===3&&!model.affair.trim())return alert('Indiquez une affaire.');if(stage===4){const names=model.cabinets.map(s=>s.trim());if(names.some(n=>!n)||new Set(names.map(s=>s.toLowerCase())).size!==names.length)return alert('Indiquez des noms différents pour chaque armoire.')}if(stage===5){try{$('#next',w).disabled=true;let client=data.clients.find(c=>c.id===model.client);if(!client)client=await add('clients',{name:model.client.trim()});let end=null;if(model.end.trim()){end=data.end_clients.find(x=>x.client_id===client.id&&x.name.toLowerCase()===model.end.toLowerCase());if(!end)end=await add('end_clients',{client_id:client.id,name:model.end.trim()})}const a=await add('affairs',{client_id:client.id,end_client_id:end?.id||null,year:+model.year,name:model.affair.trim(),referent_id:model.referent||null});for(const n of model.cabinets)await add('cabinets',{affair_id:a.id,name:n.trim()});m.remove();await refresh();alertBox('Affaire et QR codes créés !')}catch(e){error(e);$('#next',w).disabled=false}return}stage++;renderStep()};
+ $('#prev',w).onclick=()=>{readStep();stage=Math.max(0,stage-1);renderStep()};$('#next',w).onclick=async()=>{readStep();if(stage===0&&!model.client.trim())return alert('Indiquez un client.');if(stage===3&&!model.affair.trim())return alert('Indiquez une affaire.');if(stage===4){const names=model.cabinets.map(s=>s.trim());if(names.some(n=>!n)||new Set(names.map(s=>s.toLowerCase())).size!==names.length)return alert('Indiquez des noms différents pour chaque armoire.')}if(stage===5){try{$('#next',w).disabled=true;let client=data.clients.find(c=>c.id===model.client);if(!client)client=await add('clients',{name:model.client.trim()});let end=null;if(model.end.trim()){end=data.end_clients.find(x=>x.client_id===client.id&&x.name.toLowerCase()===model.end.toLowerCase());if(!end)end=await add('end_clients',{client_id:client.id,name:model.end.trim()})}const a=await add('affairs',{client_id:client.id,end_client_id:end?.id||null,year:+model.year,name:model.affair.trim(),referent_id:model.referent||null});for(const n of model.cabinets)await add('cabinets',{affair_id:a.id,name:n.trim()});try{draftStorage.removeItem(draftKey)}catch(_){}m.remove();await refresh();alertBox('Affaire et QR codes créés !')}catch(e){error(e);$('#next',w).disabled=false}return}stage++;renderStep()};
  function readStep(){if(stage===0)model.client=$('#existingClient',w).value||$('#newClient',w).value.trim();if(stage===1)model.end=$('#endClient',w).value.trim();if(stage===2)model.year=$('#year',w).value;if(stage===3){model.affair=$('#affair',w).value.trim();model.referent=$('#ref',w).value}}
+ captureStep=readStep;
  if(stage===0){$('#existingClient',w).onchange=()=>{$('#newClient',w).disabled=!!$('#existingClient',w).value};$('#newClient',w).disabled=!!$('#existingClient',w).value}}
  renderStep()}
 function orderedDocuments(rows){
@@ -1035,23 +1121,18 @@ function qrMatrix(c){
  if(!code?.modules?.length)throw Error('Génération QR indisponible.');
  return code.modules;
 }
-const labelStyles={
- graphite:{label:'Graphite',panel:'#252b31',ink:'#ffffff',muted:'#d0d6dc',accent:'#90b3d4'},
- bleu:{label:'Bleu atelier',panel:'#204b78',ink:'#ffffff',muted:'#dbe9f5',accent:'#7fd4e4'},
- clair:{label:'Clair',panel:'#f0f4f6',ink:'#202b35',muted:'#455966',accent:'#276378'},
-};
 const labelWidth=856,labelHeight=540;
 function labelDefaults(c){
  return {title:String(c.name||'Armoire').slice(0,60),detail:String(affairById(c.affair_id)?.name||'').slice(0,70),
-  footer:'Scanner pour ouvrir les schémas',style:'graphite'};
+  footer:'Scanner pour ouvrir le schéma'};
 }
 function labelSettings(c){
  const fallback=labelDefaults(c),stored=c.label_settings;
- if(!stored||!Object.hasOwn(labelStyles,stored.style))return fallback;
- return {title:stored.title,detail:stored.detail,footer:stored.footer,style:stored.style};
+ if(!stored)return fallback;
+ return {title:stored.title,detail:stored.detail,footer:stored.footer==='Scanner pour ouvrir les schémas'?fallback.footer:stored.footer};
 }
 function labelLayout(matrix,settings,ctx){
- const palette=labelStyles[settings.style];
+ const ink='#000000';
  const rects=[],texts=[];
  const rect=(color,x,y,w,h)=>rects.push({color,x,y,w,h});
  const font=(size,bold)=>((bold?'700':'400')+' '+size+'px Arial, sans-serif');
@@ -1062,15 +1143,15 @@ function labelLayout(matrix,settings,ctx){
   texts.push({text,x,y,size,bold,color,font:font(size,bold)});
  };
  rect('#ffffff',0,0,labelWidth,labelHeight);
- rect('#becad1',12,12,832,516);
+ rect(ink,12,12,832,516);
  rect('#ffffff',14,14,828,512);
- rect(palette.panel,422,14,420,512);
- rect(palette.accent,456,105,42,5);
- rect(palette.accent,456,430,344,2);
+ rect(ink,421,44,2,452);
+ rect(ink,456,105,42,3);
+ rect(ink,456,430,344,2);
  const size=matrix.length,step=Math.floor(348/(size+8));
  const x=218-Math.floor(size*step/2),y=270-Math.floor(size*step/2);
  matrix.forEach((row,j)=>row.forEach((black,i)=>{if(black)rect('#000000',x+i*step,y+j*step,step,step)}));
- typographic('ELECWORKSHOP PLANS',456,64,21,true,palette.muted,344);
+ typographic('Caille électricité',456,61,28,true,ink,344);
  // Wrap the title first, then fit each line so a long repère cannot spill into the QR area.
  const title=Array.from(settings.title||'Armoire');
  const lines=[];
@@ -1083,9 +1164,9 @@ function labelLayout(matrix,settings,ctx){
   while(title[0]===' ')title.shift();
  }
  const lineHeight=54,titleY=176-(Math.max(1,lines.length)-1)*13;
- lines.forEach((line,i)=>typographic(line,456,titleY+i*lineHeight,44,true,palette.ink,344));
- typographic(settings.detail,456,355,25,false,palette.muted,344);
- typographic(settings.footer,456,462,22,false,palette.ink,344);
+ lines.forEach((line,i)=>typographic(line,456,titleY+i*lineHeight,44,true,ink,344));
+ typographic(settings.detail,456,355,25,false,ink,344);
+ typographic(settings.footer,456,462,22,false,ink,344);
  return {rects,texts};
 }
 function paintLabel(canvas,layout){
@@ -1199,7 +1280,6 @@ function openLabelEditor(c){
     <label for="labelTitle">Titre <input id="labelTitle" name="title" maxlength="60" required></label>
     <label for="labelDetail">Sous-titre <input id="labelDetail" name="detail" maxlength="70"></label>
     <label for="labelFooter">Texte du bas <input id="labelFooter" name="footer" maxlength="48"></label>
-    <label for="labelStyle">Style</label><select id="labelStyle" name="style">${Object.entries(labelStyles).map(([key,style])=>`<option value="${key}">${style.label}</option>`).join('')}</select>
     <button type="submit">Enregistrer l’étiquette</button>
    </fieldset>
    <p role="status" class="ew-label-message" aria-live="polite"></p>
@@ -1212,7 +1292,7 @@ function openLabelEditor(c){
  const canvas=$('canvas',m),form=$('form',m),status=$('[role=status]',m),save=$('[type=submit]',m),exports=$$('[data-label-format]',m);
  for(const key of Object.keys(saved))form.elements[key].value=saved[key];
  const read=()=>({title:form.elements.title.value.trim(),detail:form.elements.detail.value.trim(),
-  footer:form.elements.footer.value.trim(),style:form.elements.style.value});
+  footer:form.elements.footer.value.trim()});
  const dirty=()=>JSON.stringify(read())!==JSON.stringify(saved);
  function redraw(){
   layout=labelLayout(matrix,read(),canvas.getContext('2d'));
@@ -1221,11 +1301,11 @@ function openLabelEditor(c){
   exports.forEach(button=>button.disabled=saving||dirty());
   if(!dirty())delete form.dataset.ewUpdateDirty;
  }
- function close(){
-  if(!saving&&(!dirty()||confirm('Fermer sans enregistrer l’étiquette ?')))m.remove();
- }
- $('[data-close]',m).onclick=close;
- m.addEventListener('click',e=>{if(e.target===m){e.stopImmediatePropagation();close()}},true);
+ let closeAfterSave=false;
+ m.closeOptions={dirty,busy:()=>saving,save:()=>{
+  if(!form.reportValidity())return;
+  closeAfterSave=true;form.requestSubmit();
+ }};
  function refreshPreview(){
   status.textContent=dirty()?'Enregistre les changements avant d’exporter.':'';
   redraw();
@@ -1235,8 +1315,8 @@ function openLabelEditor(c){
  form.onsubmit=async e=>{
   e.preventDefault();
   if(!editable||saving||!dirty())return;
-  const settings=read();
-  if(!settings.title){status.textContent='Saisis un titre.';return}
+  const settings={...read(),style:'clair'};
+  if(!settings.title){status.textContent='Saisis un titre.';closeAfterSave=false;return}
   saving=true;$('fieldset',form).disabled=true;
   redraw();status.textContent='Enregistrement…';
   try{
@@ -1249,8 +1329,9 @@ function openLabelEditor(c){
    saved=labelSettings(c);
    for(const key of Object.keys(saved))form.elements[key].value=saved[key];
    status.textContent='Étiquette enregistrée.';
+   if(closeAfterSave)m.remove();
   }catch(err){status.textContent=err.message||'Impossible d’enregistrer l’étiquette.'}
-  finally{saving=false;$('fieldset',form).disabled=false;redraw()}
+  finally{saving=false;closeAfterSave=false;$('fieldset',form).disabled=false;redraw()}
  };
  for(const button of exports)button.onclick=async()=>{
   if(saving||dirty())return;
