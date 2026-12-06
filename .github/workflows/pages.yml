@@ -68,40 +68,7 @@ jobs:
           path: _site
           name: ${{ env.PAGES_ARTIFACT }}
       - id: deployment
-        name: Publier l’archive générée
-        uses: actions/github-script@v7
-        env:
-          PAGES_ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+        name: Publier sur GitHub Pages
+        uses: actions/deploy-pages@v4
         with:
-          script: |
-            const artifactId = Number(process.env.PAGES_ARTIFACT_ID);
-            if (!Number.isSafeInteger(artifactId) || artifactId <= 0) {
-              throw new Error('Archive Pages invalide');
-            }
-            const idToken = await core.getIDToken();
-            core.setSecret(idToken);
-            const { data: deployment } = await github.request('POST /repos/{owner}/{repo}/pages/deployments', {
-              ...context.repo,
-              artifact_id: artifactId,
-              pages_build_version: context.sha,
-              oidc_token: idToken
-            });
-            const deploymentId = deployment.id || context.sha;
-            core.setOutput('page_url', deployment.page_url || 'https://cwikalexandrecaille-eng.github.io/ElecWorkshop-Plans/');
-            const failed = new Set([
-              'deployment_failed', 'deployment_perms_error', 'deployment_content_failed',
-              'deployment_cancelled', 'deployment_lost'
-            ]);
-            for (let attempt = 0; attempt < 90; attempt++) {
-              await new Promise(resolve => setTimeout(resolve, 5000));
-              const { data: state } = await github.request('GET /repos/{owner}/{repo}/pages/deployments/{deploymentId}', {
-                ...context.repo, deploymentId
-              });
-              core.info('État de la publication : ' + state.status);
-              if (state.status === 'succeed') return;
-              if (failed.has(state.status)) throw new Error('Publication Pages : ' + state.status);
-            }
-            await github.request('POST /repos/{owner}/{repo}/pages/deployments/{deploymentId}/cancel', {
-              ...context.repo, deploymentId
-            });
-            throw new Error('Publication Pages trop longue');
+          artifact_name: ${{ env.PAGES_ARTIFACT }}
