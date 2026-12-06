@@ -5,6 +5,8 @@ const localAssets = [
   "./",
   "./index.html",
   "./app.js",
+  "./profile-demo.html",
+  "./profile-demo.js",
   "./offline.js",
   "./updates.js",
   "./push.js",
@@ -69,7 +71,7 @@ self.addEventListener("fetch", (event) => {
     (async () => {
       const cache = await caches.open(shellCache);
       const key = navigation
-        ? new URL("index.html", self.registration.scope).href
+        ? new URL(url.pathname.endsWith("/profile-demo.html") ? "profile-demo.html" : "index.html", self.registration.scope).href
         : url.origin + url.pathname;
       if (!navigation) {
         const cached = await cache.match(key, { ignoreSearch: true });

@@ -25,9 +25,15 @@ if (!html.includes('<meta name="ew-build" content="development">')) {
   throw Error('Identifiant de version absent du site.');
 }
 html = html.replace('<meta name="ew-build" content="development">', `<meta name="ew-build" content="${version}">`);
-// Every local script and stylesheet gets the same build ID, including future edits.
-html = html.replace(/((?:src|href)="\.\/[^"?]+\.(?:js|css))(?:\?[^\"]*)?(\")/g, `$1?v=${version}$2`);
-fs.writeFileSync(index, html);
+fs.writeFileSync(index, versionAssets(html));
+const demo = path.join(directory, 'profile-demo.html');
+fs.writeFileSync(demo, versionAssets(fs.readFileSync(demo, 'utf8')));
+
+function versionAssets(source) {
+  // Pin scripts and styles so an older service worker cannot return a previous build.
+  return source.replace(/((?:src|href)="\.\/[^"?]+\.(?:js|css))(?:\?[^"]*)?(")/g, `$1?v=${version}$2`);
+}
+
 for (const name of ['sw.js', 'offline.js']) {
   const file = path.join(directory, name);
   const content = fs.readFileSync(file, 'utf8');

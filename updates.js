@@ -3,7 +3,7 @@
   const current = document.querySelector('meta[name="ew-build"]')?.content;
   if (!/^[a-f0-9]{40}$/.test(current || '')) return;
   const root = new URL('./', location.href);
-  const workSelector = '.ew-editor-backdrop, .ew-symbol-manager, .modal-bg, dialog[open]:not(.ew-update-screen), form[data-ew-update-dirty="true"]';
+  const workSelector = '.ew-editor-backdrop, .ew-symbol-manager, form[data-ew-update-dirty="true"]';
   const hasWork = () => !!document.querySelector(workSelector);
   let available, screen, action, message, checking = false, applying = false;
   let presentationFrame = 0;
@@ -48,8 +48,8 @@
     screen.innerHTML = `<div class="ew-update-content">
       <div class="ew-update-brand"><img src="./icon.svg" width="36" height="36" alt="">ElecWorkshop Plans</div>
       <section class="ew-update-panel">
-        <h1 id="ew-update-title">Une mise à jour est disponible</h1>
-        <p>Retrouve la dernière version de Plans. Tes schémas téléchargés restent disponibles.</p>
+        <h1 id="ew-update-title">Mise à jour obligatoire</h1>
+        <p>Installe la dernière version de Plans pour continuer. Tes schémas téléchargés restent disponibles.</p>
         <button class="ew-update-action" type="button" autofocus>Mettre à jour</button>
         <div class="ew-update-message" role="status" aria-live="polite"></div>
       </section>
