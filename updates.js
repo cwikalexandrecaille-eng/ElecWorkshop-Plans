@@ -3,6 +3,17 @@
   if (window.parent !== window && new URLSearchParams(location.search).has('ew-view')) return;
   const current = document.querySelector('meta[name="ew-build"]')?.content;
   if (!/^[a-f0-9]{40}$/.test(current || '')) return;
+  const opened = new URL(location.href);
+  if (opened.searchParams.get('ew-update') === current) {
+    opened.searchParams.delete('ew-update');
+    opened.searchParams.delete('ew-update-attempt');
+    if (opened.searchParams.get('ew-release') === current) opened.searchParams.delete('ew-release');
+    history.replaceState(history.state, '', opened.href);
+  }
+  const retryDelay = 2000;
+  const maxUpdateAttempts = 6;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const isBuild = value => /^[a-f0-9]{40}$/.test(value || '');
   const root = new URL('./', location.href);
   const workSelector = '.ew-editor-backdrop, .ew-symbol-manager, .ew-profile-dialog[open], form[data-ew-update-dirty="true"]';
   const hasWork = () => !!document.querySelector(workSelector);
@@ -82,7 +93,7 @@
     checking = true;
     try {
       const result = await request(new URL('version.json', root));
-      if (!/^[a-f0-9]{40}$/.test(result.version || '')) return;
+      if (!isBuild(result.version)) return;
       available = result.version === current ? null : result.version;
       schedulePresentation();
     } catch (_) {
@@ -95,21 +106,39 @@
     applying = true;
     action.disabled = true;
     message.textContent = 'Vérification de la mise à jour…';
+    let navigating = false;
     try {
-      const result = await request(new URL('version.json', root));
-      if (!/^[a-f0-9]{40}$/.test(result.version || '') || result.version === current) {
-        throw Error('La mise à jour n’est pas encore disponible. Réessaie dans un instant.');
+      for (let attempt = 0; attempt < maxUpdateAttempts; attempt++) {
+        if (hasWork() || !navigator.onLine) return;
+        try {
+          const result = await request(new URL('version.json', root));
+          if (isBuild(result.version) && result.version !== current) {
+            const target = new URL(location.href);
+            target.searchParams.set('ew-update', result.version);
+            // Old workers already bypass their cache for a different build in ew-release.
+            target.searchParams.set('ew-release', result.version);
+            target.searchParams.set('ew-update-attempt', String(Date.now()));
+            const html = await request(target, false);
+            const expected = new DOMParser().parseFromString(html, 'text/html').querySelector('meta[name="ew-build"]')?.content;
+            if (expected === result.version && !hasWork() && navigator.onLine) {
+              message.textContent = 'Ouverture de la nouvelle version…';
+              location.replace(target.href);
+              navigating = true;
+              return;
+            }
+          }
+        } catch (_) {
+          // A deployment and its files can become visible at different times.
+        }
+        if (attempt + 1 < maxUpdateAttempts && navigator.onLine) {
+          message.textContent = 'La nouvelle version arrive. L’application va se rouvrir automatiquement.';
+          await pause(retryDelay);
+        }
       }
-      const target = new URL(location.href);
-      target.searchParams.set('ew-update', result.version);
-      const html = await request(target, false);
-      const expected = new DOMParser().parseFromString(html, 'text/html').querySelector('meta[name="ew-build"]')?.content;
-      if (expected !== result.version) throw Error('La publication est en cours. Réessaie dans un instant.');
-      if (hasWork() || !navigator.onLine) return;
-      location.replace(target.href);
-    } catch (error) {
-      message.textContent = error.name === 'AbortError' ? 'Le réseau ne répond pas. Réessaie dans un instant.' : error.message || 'Mise à jour indisponible. Réessaie.';
-    } finally { applying = false; action.disabled = false; }
+      message.textContent = 'La version tarde à arriver. Touche Mettre à jour pour réessayer.';
+    } finally {
+      if (!navigating) { applying = false; action.disabled = false; }
+    }
   }
 
   const observer = new MutationObserver(schedulePresentation);

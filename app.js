@@ -285,14 +285,10 @@ function profileViewRows(person){
   affairs,cabinets,documents,
   clients:data.clients.filter(c=>affairs.some(a=>a.client_id===c.id)),
   end_clients:data.end_clients.filter(c=>affairs.some(a=>a.end_client_id===c.id)),
-  profiles:[person,...data.profiles.filter(p=>p.id!==person.id&&affairs.some(a=>a.referent_id===p.id))
-   .map(p=>({id:p.id,full_name:p.full_name,role:p.role,active:p.active}))],
-  notifications:data.notifications.filter(n=>n.recipient_id===person.id),
-  annotations:data.annotations.filter(n=>documentIds.has(n.document_id)&&(n.author_id===person.id||n.visibility==='shared')),
-  reports:data.reports.filter(r=>cabinetIds.has(r.cabinet_id)&&(!r.document_id||documentIds.has(r.document_id))&&
-   [r.author_id,r.referent_id].includes(person.id)),
-  correction_requests:data.correction_requests.filter(r=>documentIds.has(r.document_id)&&
-   [r.author_id,r.referent_id].includes(person.id)),
+  profiles:[person],
+  notifications:[],
+  annotations:data.annotations.filter(n=>documentIds.has(n.document_id)&&n.visibility==='shared'),
+  reports:[],correction_requests:[],
  };
 }
 function openProfileSwitcher(){
@@ -306,20 +302,19 @@ function openProfileSwitcher(){
   <select id="ew-real-role">${Object.entries(roleNames).map(([role,label])=>`<option value="${role}">${label}</option>`).join('')}</select>
   <button type="button" class="secondary">Retour Admin</button>
  </div>
- <div class="ew-role-options"><span>Lecture seule</span><label hidden>Compte <select id="ew-view-account"></select></label>
+ <div class="ew-role-options"><span>Profil fictif · Lecture seule</span>
  <label hidden>Chantier <select id="ew-view-affair"></select></label></div>
  <iframe title="Vue du profil sélectionné"></iframe>`;
  const frame=dialog.querySelector('iframe'),role=dialog.querySelector('#ew-real-role');
- const account=dialog.querySelector('#ew-view-account'),affair=dialog.querySelector('#ew-view-affair');
+ const affair=dialog.querySelector('#ew-view-affair');
  let nonce,snapshot;
  const authorized=()=>dialog.open&&currentUser?.id===adminId&&canManageAccounts();
- const roleProfiles=()=>data.profiles.filter(p=>p.active&&!p.trashed_at&&p.role===role.value);
  function showProfile(){
-  const target=roleProfiles().find(p=>p.id===account.value);
-  const person=target?{id:target.id,full_name:target.full_name,role:target.role,active:true,
-   permissions:target.permissions,allowed_affair_ids:target.allowed_affair_ids}
-   :{id:uuid(),full_name:roleNames[role.value],role:role.value,active:true,permissions:accountDefaults[role.value],
-    allowed_affair_ids:role.value==='terrain'?(affair.value?[affair.value]:[]):null};
+  const person={
+   id:uuid(),full_name:roleNames[role.value]+' (essai)',role:role.value,active:true,
+   permissions:accountDefaults[role.value],
+   allowed_affair_ids:role.value==='terrain'?(affair.value?[affair.value]:[]):null,
+  };
   snapshot={person,rows:profileViewRows(person)};
   nonce=uuid();
   const url=new URL('./',location.href);
@@ -327,11 +322,7 @@ function openProfileSwitcher(){
   frame.src=url.href;
  }
  function selectRole(){
-  const profiles=roleProfiles();
-  account.replaceChildren(...profiles.map(p=>new Option(p.full_name,p.id)));
-  account.parentElement.hidden=profiles.length<2;
-  affair.parentElement.hidden=role.value!=='terrain'||profiles.length>0;
-  affair.replaceChildren(...data.affairs.map(a=>new Option(a.name,a.id)));
+  affair.parentElement.hidden=role.value!=='terrain';
   showProfile();
  }
  const relay=async e=>{
@@ -352,7 +343,8 @@ function openProfileSwitcher(){
    }
   }
  };
- role.onchange=selectRole;account.onchange=affair.onchange=showProfile;
+ affair.replaceChildren(...data.affairs.map(a=>new Option(a.name,a.id)));
+ role.onchange=selectRole;affair.onchange=showProfile;
  dialog.querySelector('button').onclick=()=>dialog.close();
  window.addEventListener('message',relay);
  dialog.addEventListener('close',()=>{

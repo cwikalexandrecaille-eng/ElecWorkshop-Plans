@@ -59,6 +59,9 @@ self.addEventListener("fetch", (event) => {
   const navigation =
     event.request.mode === "navigate" &&
     url.href.startsWith(self.registration.scope);
+  // An update probe from an already open app must use the network, even if its script predates ew-release.
+  const updateBuild = url.searchParams.get("ew-update");
+  if (url.href.startsWith(self.registration.scope) && !navigation && /^[a-f0-9]{40}$/.test(updateBuild || "")) return;
   const local =
     url.origin === self.location.origin && localPaths.has(url.pathname);
   const requestedRelease = url.searchParams.get("v") || url.searchParams.get("ew-release");
