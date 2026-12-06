@@ -280,3 +280,12 @@ body .modal button{font-size:13px!important}
 .ew-role-context #app [data-site-annotation],.ew-role-context #app [data-action="create"],
 .ew-role-context #app [data-go="offline"],.ew-role-context #app [data-go="backup"],
 .ew-role-context #app [data-tab="backup"],.ew-role-context #app [data-delete-notice]{display:none!important}
+
+.ew-label-box>button span{font-size:11px;line-height:1.35}
+.ew-label-preview{display:block;width:100%;height:auto;max-width:480px;margin:12px auto 0;border-radius:10px;box-shadow:0 2px 10px #25324220}
+.ew-label-size{text-align:center;margin:8px 0 14px;color:#596673;font-size:12px}
+.ew-label-form fieldset{margin:0;padding:0;border:0;min-width:0}
+.ew-label-form input,.ew-label-form select{min-height:44px;font-size:16px}
+.ew-label-form fieldset>button,.ew-label-export button{min-height:44px}
+.ew-label-message{min-height:1.5em;margin:10px 0 3px;color:#2b4d65}
+.ew-label-export{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}

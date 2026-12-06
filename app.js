@@ -653,11 +653,11 @@ function renderCabinet(){if(isSiteView())return renderSiteCabinet();tab='folders
  container.innerHTML=`<div class="ew-breadcrumb"><button id="back">${ewIcon('home',17)}</button><span>${esc(cl?.name||'Client')}</span>${ewIcon('chevron',14)}<span>${esc(a?.year||'')}</span>${ewIcon('chevron',14)}<span>${esc(a?.name||'Affaire')}</span>${ewIcon('chevron',14)}<strong>${esc(c.name)}</strong></div>
  <div class="ew-cab-identity"><span class="ew-cab-avatar">${ewIcon('cabinet',44)}</span><span><h1>${esc(c.name)}</h1><p>Armoire électrique</p><small>Projet : ${esc(a?.name)} · Année : ${esc(a?.year)} · Client : ${esc(cl?.name)}</small><p>Référent · ${esc(data.profiles.find(p=>p.id===a?.referent_id&&p.active)?.full_name||'À affecter')}</p>${a&&isManager()?'<div class="toolbar"><button class="secondary" id="assignReferent">Affecter le référent</button><button class="secondary" id="cabinetOptions">Options</button></div>':''}</span></div>
  <section class="card" aria-label="Armoires de cette affaire"><h2>Armoires de cette affaire (${siblings.length})</h2><div class="toolbar">${siblings.map(item=>`<button type="button" class="secondary" data-affair-cabinet="${esc(item.id)}" ${item.id===c.id?'disabled aria-current="true"':''}>${esc(item.name)}</button>`).join('')}</div>${a&&isCreator()?'<div class="toolbar"><button type="button" id="addAffairCabinet">+ Ajouter une armoire à cette affaire</button></div>':''}</section>
- ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button id="wmf">${ewIcon('download',27)}<strong>Exporter l'étiquette WMF</strong></button><div class="ew-label-secondary"><button class="secondary" id="svg">Étiquette SVG</button><button class="secondary" id="png">PNG</button></div></div></section>
+ ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button type="button" id="openLabel">${ewIcon('qr',27)}<strong>Étiquette QR</strong><span>Aperçu et export</span></button></div></section>
  <section class="ew-section ew-doc-section"><div class="ew-section-header"><h2>${ewIcon('file',22)} Documents</h2>${hasPermission('upload')?'<button id="upload">+ Ajouter un document</button>':''}</div><div class="ew-doc-list" id="cDocs"></div></section>
- <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>isActiveAnnotation(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button><button id="seeReports">${ewIcon('message',21)}<span>Signalements</span><small>${data.reports.filter(r=>r.cabinet_id===c.id).length}</small>${ewIcon('chevron',18)}</button></section><div class="ew-qr-extra"><div id="labelQr"></div></div>`;
- makeQr($('#qr'),publicUrl(c),154);makeQr($('#labelQr'),publicUrl(c),112);$('#publicLink').href=publicUrl(c);
- $('#back').onclick=renderFolders;$('#svg').onclick=()=>exportSvgQr(c);$('#wmf').onclick=()=>exportWmf(c);$('#png').onclick=()=>exportPng(c);
+ <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>isActiveAnnotation(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button><button id="seeReports">${ewIcon('message',21)}<span>Signalements</span><small>${data.reports.filter(r=>r.cabinet_id===c.id).length}</small>${ewIcon('chevron',18)}</button></section>`;
+ makeQr($('#qr'),publicUrl(c),154);$('#publicLink').href=publicUrl(c);
+ $('#back').onclick=renderFolders;$('#openLabel').onclick=()=>openLabelEditor(c);
  if($('#addAffairCabinet'))$('#addAffairCabinet').onclick=()=>openAddCabinet(a);
  $$('[data-affair-cabinet]',container).forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.affairCabinet;renderCabinet()});
  if($('#upload'))$('#upload').onclick=()=>openUpload(c);
@@ -1035,70 +1035,234 @@ function qrMatrix(c){
  if(!code?.modules?.length)throw Error('Génération QR indisponible.');
  return code.modules;
 }
-function qrLabel(c){
- const matrix=qrMatrix(c),size=matrix.length,step=Math.floor(348/(size+8)),x=228-Math.floor(size*step/2),y=270-Math.floor(size*step/2);
- const blocks=[];
- matrix.forEach((row,j)=>row.forEach((black,i)=>{if(black)blocks.push([x+i*step,y+j*step,step,step])}));
- const words=Array.from(c.name||'Armoire');
- const name=Array.from({length:Math.min(3,Math.ceil(words.length/18))},(_,i)=>words.slice(i*18,(i+1)*18).join(''));
- if(words.length>54)name[2]=name[2].slice(0,-1)+'…';
- return {blocks,name};
+const labelStyles={
+ graphite:{label:'Graphite',panel:'#252b31',ink:'#ffffff',muted:'#d0d6dc',accent:'#90b3d4'},
+ bleu:{label:'Bleu atelier',panel:'#204b78',ink:'#ffffff',muted:'#dbe9f5',accent:'#7fd4e4'},
+ clair:{label:'Clair',panel:'#f0f4f6',ink:'#202b35',muted:'#455966',accent:'#276378'},
+};
+const labelWidth=856,labelHeight=540;
+function labelDefaults(c){
+ return {title:String(c.name||'Armoire').slice(0,60),detail:String(affairById(c.affair_id)?.name||'').slice(0,70),
+  footer:'Scanner pour ouvrir les schémas',style:'graphite'};
 }
-function exportPng(c){
- try{
-  const {blocks,name}=qrLabel(c),canvas=document.createElement('canvas');
-  canvas.width=856;canvas.height=540;const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,856,540);
-  ctx.strokeStyle='#c9cdd0';ctx.lineWidth=2;ctx.strokeRect(12,12,832,516);
-  ctx.fillStyle='#252a2e';ctx.fillRect(418,12,426,516);
-  ctx.fillStyle='#111';blocks.forEach(block=>ctx.fillRect(...block));
-  ctx.fillStyle='#fff';ctx.font='bold 20px Arial';ctx.fillText('ELECWORKSHOP PLANS',456,76);
-  ctx.fillStyle='#aeb5bc';ctx.fillRect(456,98,36,3);
-  ctx.fillStyle='#fff';ctx.font='bold 44px Arial';name.forEach((part,i)=>ctx.fillText(part,456,211+i*53,342));
-  ctx.font='23px Arial';ctx.fillText('Scanner pour ouvrir les schémas',456,470,340);
-  canvas.toBlob(blob=>{if(blob)downloads(c.name+'.png',blob)},'image/png');
- }catch(err){error(err)}
+function labelSettings(c){
+ const fallback=labelDefaults(c),stored=c.label_settings;
+ if(!stored||!Object.hasOwn(labelStyles,stored.style))return fallback;
+ return {title:stored.title,detail:stored.detail,footer:stored.footer,style:stored.style};
 }
-function exportSvgQr(c){
- try{
-  const {blocks,name}=qrLabel(c);
-  const qr=blocks.map(([x,y,d])=>`M${x} ${y}h${d}v${d}h-${d}z`).join('');
-  const measure=document.createElement('canvas').getContext('2d');measure.font='bold 44px Arial';
-  const title=name.map((part,i)=>{
-   const size=Math.min(44,Math.floor(44*342/Math.max(1,measure.measureText(part).width)));
-   return `<text x="456" y="${211+i*53}" fill="white" font-size="${size}" font-weight="bold">${esc(part)}</text>`;
-  }).join('');
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="85.6mm" height="54mm" viewBox="0 0 856 540" font-family="Arial,sans-serif"><rect width="856" height="540" fill="white"/><rect x="12" y="12" width="832" height="516" fill="none" stroke="#c9cdd0" stroke-width="2"/><rect x="418" y="12" width="426" height="516" fill="#252a2e"/><path d="${qr}" fill="#111" shape-rendering="crispEdges"/><text x="456" y="76" fill="white" font-size="20" font-weight="bold">ELECWORKSHOP PLANS</text><rect x="456" y="98" width="36" height="3" fill="#aeb5bc"/>${title}<text x="456" y="470" fill="white" font-size="23">Scanner pour ouvrir les schémas</text></svg>`;
-  downloads(c.name+'.svg',new Blob([svg],{type:'image/svg+xml'}));
- }catch(err){error(err)}
-}
-// Placeable Windows Metafile (WMF), vector rectangles for QR modules, Windows TextOut.
-// No external converter; importer behavior must be checked in Murrplastik MP.
-function exportWmf(c){try{const {blocks,name}=qrLabel(c);
- const records=[];const record=(fn,params)=>{const bytes=6+params.length*2,b=new Uint8Array(bytes),v=new DataView(b.buffer);v.setUint32(0,bytes/2,true);v.setUint16(4,fn,true);params.forEach((x,i)=>v.setUint16(6+i*2,x&65535,true));records.push(b)};
-
- // MM_ANISOTROPIC + text background transparent, black text, white/black pens and brushes.
- record(0x0103,[8]);record(0x020B,[0,0]);record(0x020C,[540,856]);record(0x0102,[1]);
- record(0x02FA,[0,1,0,0,0]);record(0x012D,[0]);record(0x02FC,[0,0xffff,0x00ff,0]);record(0x012D,[1]);
- const rectangle=(l,t,r,b)=>record(0x041B,[b,r,t,l]);rectangle(0,0,856,540);
- // Use a black solid brush, module mapping from sampling pixel centers.
- record(0x02FC,[0,0,0,0]);record(0x012D,[2]);
- blocks.forEach(([x,y,w,h])=>rectangle(x,y,x+w,y+h));
- rectangle(416,60,419,480);rectangle(455,96,490,100);
- function textOut(text,x,y){
-  const label=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'?');
-  const bytes=[...new TextEncoder().encode(label)];if(bytes.length%2)bytes.push(0);
-  const words=[];for(let i=0;i<bytes.length;i+=2)words.push(bytes[i]|(bytes[i+1]<<8));
-  record(0x0521,[label.length,...words,y,x]);
+function labelLayout(matrix,settings,ctx){
+ const palette=labelStyles[settings.style];
+ const rects=[],texts=[];
+ const rect=(color,x,y,w,h)=>rects.push({color,x,y,w,h});
+ const font=(size,bold)=>((bold?'700':'400')+' '+size+'px Arial, sans-serif');
+ const typographic=(text,x,y,nominal,bold,color,maxWidth)=>{
+  if(!text)return;
+  ctx.font=font(nominal,bold);
+  const size=Math.max(1,Math.floor(Math.min(nominal,nominal*maxWidth/Math.max(1,ctx.measureText(text).width))));
+  texts.push({text,x,y,size,bold,color,font:font(size,bold)});
+ };
+ rect('#ffffff',0,0,labelWidth,labelHeight);
+ rect('#becad1',12,12,832,516);
+ rect('#ffffff',14,14,828,512);
+ rect(palette.panel,422,14,420,512);
+ rect(palette.accent,456,105,42,5);
+ rect(palette.accent,456,430,344,2);
+ const size=matrix.length,step=Math.floor(348/(size+8));
+ const x=218-Math.floor(size*step/2),y=270-Math.floor(size*step/2);
+ matrix.forEach((row,j)=>row.forEach((black,i)=>{if(black)rect('#000000',x+i*step,y+j*step,step,step)}));
+ typographic('ELECWORKSHOP PLANS',456,64,21,true,palette.muted,344);
+ // Wrap the title first, then fit each line so a long repère cannot spill into the QR area.
+ const title=Array.from(settings.title||'Armoire');
+ const lines=[];
+ while(title.length){
+  const limit=Math.min(title.length,22);
+  const space=title.slice(0,limit).lastIndexOf(' ');
+  const earliest=Math.max(10,title.length-(2-lines.length)*22);
+  const end=limit<title.length&&space>=earliest?space:limit;
+  lines.push(title.splice(0,end).join('').trim());
+  while(title[0]===' ')title.shift();
  }
- textOut('ELECWORKSHOP PLANS',455,72);name.forEach((line,i)=>textOut(line,455,212+i*53));textOut('Scanner pour ouvrir les schemas',455,460);
+ const lineHeight=54,titleY=176-(Math.max(1,lines.length)-1)*13;
+ lines.forEach((line,i)=>typographic(line,456,titleY+i*lineHeight,44,true,palette.ink,344));
+ typographic(settings.detail,456,355,25,false,palette.muted,344);
+ typographic(settings.footer,456,462,22,false,palette.ink,344);
+ return {rects,texts};
+}
+function paintLabel(canvas,layout){
+ const ctx=canvas.getContext('2d');
+ for(const {color,x,y,w,h} of layout.rects){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
+ ctx.textBaseline='top';
+ for(const item of layout.texts){
+  ctx.fillStyle=item.color;ctx.font=item.font;ctx.fillText(item.text,item.x,item.y);
+ }
+}
+async function labelPng(canvas){
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+ if(!blob)throw Error('Export PNG indisponible.');
+ // Canvas exports can default to 96 dpi. Set the density used by the 85.6 × 54 mm layout.
+ const bytes=new Uint8Array(await blob.arrayBuffer());
+ const source=new DataView(bytes.buffer);
+ const density=new Uint8Array(21),chunk=new DataView(density.buffer);
+ chunk.setUint32(0,9);
+ density.set([112,72,89,115],4); // pHYs
+ chunk.setUint32(8,10000);chunk.setUint32(12,10000);density[16]=1; // pixels per metre
+ let crc=0xffffffff;
+ for(const byte of density.subarray(4,17)){
+  crc^=byte;
+  for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+ }
+ chunk.setUint32(17,(crc^0xffffffff)>>>0);
+ const parts=[bytes.subarray(0,8)];
+ for(let offset=8;offset+12<=bytes.length;){
+  const length=source.getUint32(offset),type=source.getUint32(offset+4),end=offset+length+12;
+  if(type!==0x70485973)parts.push(bytes.subarray(offset,end));
+  if(type===0x49484452)parts.push(density);
+  offset=end;
+ }
+ return new Blob(parts,{type:'image/png'});
+}
+function labelSvg(layout){
+ const rects=layout.rects.map(r=>`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${r.color}"/>`).join('');
+ const text=layout.texts.map(t=>`<text x="${t.x}" y="${t.y}" fill="${t.color}" font-size="${t.size}" font-weight="${t.bold?700:400}" dominant-baseline="text-before-edge">${esc(t.text)}</text>`).join('');
+ return new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="85.6mm" height="54mm" viewBox="0 0 856 540" font-family="Arial,sans-serif">${rects}${text}</svg>`],{type:'image/svg+xml'});
+}
+function labelWmf(layout){
+ const records=[];
+ function record(code,params){
+  const bytes=new Uint8Array(6+params.length*2),view=new DataView(bytes.buffer);
+  view.setUint32(0,bytes.length/2,true);view.setUint16(4,code,true);
+  params.forEach((value,i)=>view.setUint16(6+i*2,value&65535,true));
+  records.push(bytes);
+ }
+ const objects=new Map();
+ const selectBrush=color=>{
+  if(!objects.has(color)){
+   const r=parseInt(color.slice(1,3),16),g=parseInt(color.slice(3,5),16),b=parseInt(color.slice(5,7),16);
+   objects.set(color,objects.size+1);
+   record(0x02FC,[0,r|(g<<8),b,0]);
+  }
+  record(0x012D,[objects.get(color)]);
+ };
+ const rect=(x,y,w,h)=>record(0x041B,[y+h,x+w,y,x]);
+ record(0x0103,[8]);record(0x020B,[0,0]);record(0x020C,[labelHeight,labelWidth]);
+ record(0x02FA,[5,0,0,0,0]);record(0x012D,[0]); // No pen, so edges stay on the pixel grid.
+ let lastColor;
+ for(const r of layout.rects){
+  if(r.color!==lastColor){selectBrush(r.color);lastColor=r.color}
+  rect(r.x,r.y,r.w,r.h);
+ }
+ // Convert the same glyphs as the preview into vector rectangles. This keeps accents and
+ // removes the WMF importer's dependency on the printer's available fonts.
+ const glyph=document.createElement('canvas');
+ glyph.width=344;
+ glyph.height=70;
+ const ctx=glyph.getContext('2d',{willReadFrequently:true});
+ ctx.textBaseline='top';ctx.fillStyle='#000';
+ for(const item of layout.texts){
+  ctx.clearRect(0,0,glyph.width,glyph.height);
+  ctx.font=item.font;ctx.fillText(item.text,0,0);
+  const width=Math.min(glyph.width,Math.ceil(ctx.measureText(item.text).width)+1);
+  const height=Math.min(glyph.height,Math.ceil(item.size*1.35));
+  if(!width)continue;
+  const pixels=ctx.getImageData(0,0,width,height).data;
+  selectBrush(item.color);
+  for(let y=0;y<height;y++){
+   let start=-1;
+   for(let x=0;x<=width;x++){
+    const ink=x<width&&pixels[(y*width+x)*4+3]>=128;
+    if(ink&&start<0)start=x;
+    if(!ink&&start>=0){rect(item.x+start,item.y+y,x-start,1);start=-1}
+   }
+  }
+ }
  record(0x0000,[]);
- const size=records.reduce((s,r)=>s+r.length,0),buf=new Uint8Array(22+18+size),dv=new DataView(buf.buffer);
- dv.setUint32(0,0x9ac6cdd7,true);dv.setUint16(4,0,true);dv.setInt16(6,0,true);dv.setInt16(8,0,true);dv.setInt16(10,856,true);dv.setInt16(12,540,true);dv.setUint16(14,254,true);dv.setUint32(16,0,true);
- let checksum=0;for(let i=0;i<20;i+=2)checksum^=dv.getUint16(i,true);dv.setUint16(20,checksum,true);
- dv.setUint16(22,1,true);dv.setUint16(24,9,true);dv.setUint16(26,0x300,true);dv.setUint32(28,(18+size)/2,true);dv.setUint16(32,3,true);dv.setUint32(34,Math.max(...records.map(x=>x.length/2)),true);dv.setUint16(38,0,true);let off=40;for(const r of records){buf.set(r,off);off+=r.length}
- downloads(c.name+'.wmf',new Blob([buf],{type:'application/octet-stream'}));alertBox('WMF généré : vérifier le rendu et le nom dans Murrplastik MP.')
- }catch(e){error(e)}}
+ const size=records.reduce((sum,r)=>sum+r.length,0),buffer=new Uint8Array(40+size),header=new DataView(buffer.buffer);
+ header.setUint32(0,0x9ac6cdd7,true);header.setInt16(10,labelWidth,true);header.setInt16(12,labelHeight,true);
+ header.setUint16(14,254,true);
+ let checksum=0;for(let i=0;i<20;i+=2)checksum^=header.getUint16(i,true);
+ header.setUint16(20,checksum,true);header.setUint16(22,1,true);header.setUint16(24,9,true);
+ header.setUint16(26,0x300,true);header.setUint32(28,(18+size)/2,true);
+ header.setUint16(32,objects.size+1,true);header.setUint32(34,Math.max(...records.map(r=>r.length/2)),true);
+ let offset=40;for(const r of records){buffer.set(r,offset);offset+=r.length}
+ return new Blob([buffer],{type:'application/octet-stream'});
+}
+function openLabelEditor(c){
+ const editable=!roleContext&&isCreator();
+ let matrix;
+ try{matrix=qrMatrix(c)}catch(err){error(err);return}
+ let baseline=c.label_settings??null,saved=labelSettings(c),layout,saving=false;
+ const m=modal(`<h2>Étiquette de l’armoire</h2>
+  <canvas class="ew-label-preview" width="856" height="540" role="img" aria-label="Aperçu de l’étiquette QR"></canvas>
+  <p class="ew-label-size">Format carte bancaire · 85,6 × 54 mm</p>
+  <form class="ew-label-form">
+   <fieldset ${editable?'':'hidden'}>
+    <label for="labelTitle">Titre <input id="labelTitle" name="title" maxlength="60" required></label>
+    <label for="labelDetail">Sous-titre <input id="labelDetail" name="detail" maxlength="70"></label>
+    <label for="labelFooter">Texte du bas <input id="labelFooter" name="footer" maxlength="48"></label>
+    <label for="labelStyle">Style</label><select id="labelStyle" name="style">${Object.entries(labelStyles).map(([key,style])=>`<option value="${key}">${style.label}</option>`).join('')}</select>
+    <button type="submit">Enregistrer l’étiquette</button>
+   </fieldset>
+   <p role="status" class="ew-label-message" aria-live="polite"></p>
+   <div class="toolbar ew-label-export" aria-label="Exporter l’étiquette">
+    <button type="button" class="secondary" data-label-format="wmf">WMF</button>
+    <button type="button" class="secondary" data-label-format="svg">SVG</button>
+    <button type="button" class="secondary" data-label-format="png">PNG</button>
+   </div>
+  </form>`);
+ const canvas=$('canvas',m),form=$('form',m),status=$('[role=status]',m),save=$('[type=submit]',m),exports=$$('[data-label-format]',m);
+ for(const key of Object.keys(saved))form.elements[key].value=saved[key];
+ const read=()=>({title:form.elements.title.value.trim(),detail:form.elements.detail.value.trim(),
+  footer:form.elements.footer.value.trim(),style:form.elements.style.value});
+ const dirty=()=>JSON.stringify(read())!==JSON.stringify(saved);
+ function redraw(){
+  layout=labelLayout(matrix,read(),canvas.getContext('2d'));
+  paintLabel(canvas,layout);
+  save.disabled=saving||!dirty();
+  exports.forEach(button=>button.disabled=saving||dirty());
+  if(!dirty())delete form.dataset.ewUpdateDirty;
+ }
+ function close(){
+  if(!saving&&(!dirty()||confirm('Fermer sans enregistrer l’étiquette ?')))m.remove();
+ }
+ $('[data-close]',m).onclick=close;
+ m.addEventListener('click',e=>{if(e.target===m){e.stopImmediatePropagation();close()}},true);
+ function refreshPreview(){
+  status.textContent=dirty()?'Enregistre les changements avant d’exporter.':'';
+  redraw();
+ }
+ form.addEventListener('input',refreshPreview);
+ form.addEventListener('change',refreshPreview);
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(!editable||saving||!dirty())return;
+  const settings=read();
+  if(!settings.title){status.textContent='Saisis un titre.';return}
+  saving=true;$('fieldset',form).disabled=true;
+  redraw();status.textContent='Enregistrement…';
+  try{
+   let query=sb.from('cabinets').update({label_settings:settings}).eq('id',c.id);
+   query=baseline===null?query.is('label_settings',null):query.eq('label_settings',JSON.stringify(baseline));
+   const result=await query.select('label_settings').maybeSingle();
+   if(result.error)throw result.error;
+   if(!result.data)throw Error('L’étiquette a changé ailleurs. Rouvre l’armoire avant de réessayer.');
+   c.label_settings=baseline=result.data.label_settings;
+   saved=labelSettings(c);
+   for(const key of Object.keys(saved))form.elements[key].value=saved[key];
+   status.textContent='Étiquette enregistrée.';
+  }catch(err){status.textContent=err.message||'Impossible d’enregistrer l’étiquette.'}
+  finally{saving=false;$('fieldset',form).disabled=false;redraw()}
+ };
+ for(const button of exports)button.onclick=async()=>{
+  if(saving||dirty())return;
+  const format=button.dataset.labelFormat,name=c.name+'.'+format;
+  try{
+   const file=format==='png'?await labelPng(canvas):format==='svg'?labelSvg(layout):labelWmf(layout);
+   downloads(name,file);
+  }
+  catch(err){status.textContent=err.message||'Export indisponible.'}
+ };
+ redraw();
+}
 async function exportAnnotated(button,d,snapshot){
  const label=button.textContent;
  button.disabled=true;button.textContent='Préparation du PDF…';
