@@ -2,9 +2,16 @@
 (()=>{'use strict';
 const cfg=window.EW_CONFIG||{}, app=document.getElementById('app'), sessionBar=document.getElementById('session');
 const configured=cfg.supabaseUrl&&!cfg.supabaseUrl.includes('REMPLACER')&&cfg.supabaseAnonKey&&!cfg.supabaseAnonKey.includes('REMPLACER');
-const demo=window.EW_PROFILE_DEMO;
-let profileDemoDialog=null;
-const sb=configured&&window.supabase?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey):null;
+const roleParams=new URLSearchParams(location.search);
+const roleNames={cableur:'Atelier',terrain:'Chantier',referent:'Référent'};
+const requestedRole=roleParams.get('ew-role');
+const owner=roleParams.get('ew-owner')||'';
+const roleContext=window.parent!==window&&Object.hasOwn(roleNames,requestedRole)&&/^[a-f0-9-]{36}$/i.test(owner);
+const rolePrefix='ew-switch:'+owner+':'+requestedRole;
+let profileDialog=null;
+const roleAuth=roleContext?{storage:window.sessionStorage,storageKey:rolePrefix,detectSessionInUrl:false}:undefined;
+const sb=configured&&window.supabase?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,roleAuth?{auth:roleAuth}:undefined):null;
+if(roleContext)document.documentElement.classList.add('ew-role-context');
 let currentUser=null, profile=null, tab='home', data={clients:[],end_clients:[],affairs:[],cabinets:[],documents:[],profiles:[],notifications:[],reports:[],annotations:[],correction_requests:[]}, selectedCabinet=null, recycleBin=[], lastTouch=Date.now(), activityWasSet=false;
 const $=(s,scope=document)=>scope.querySelector(s), $$=(s,scope=document)=>[...scope.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -27,11 +34,13 @@ const accountDefaults={
  cableur:['folders','upload','annotate','send'],
  terrain:['annotate','send']
 };
-const deviceModeKey='ew-personal-device', activityKey='ew-last-activity';
+const deviceModeKey='ew-personal-device', activityKey=roleContext?rolePrefix+':activity':'ew-last-activity';
+const activityStorage=roleContext?sessionStorage:localStorage;
 const idleLimit=15*60*1000;
 let personalDevice=false, expiring=false;
-try{personalDevice=localStorage.getItem(deviceModeKey)==='true'}catch(_){}
+try{personalDevice=!roleContext&&localStorage.getItem(deviceModeKey)==='true'}catch(_){}
 async function storeDeviceMode(value){
+ if(roleContext){recordActivity();return}
  if(!value)await window.EW_PUSH?.disable();
  try{localStorage.setItem(deviceModeKey,String(value))}catch(_){
   throw Error('Ce navigateur ne peut pas mémoriser le choix de l’appareil.');
@@ -39,17 +48,27 @@ async function storeDeviceMode(value){
  personalDevice=value;recordActivity();
 }
 async function signOutDevice(){
- profileDemoDialog?.close();
+ if(roleContext){sessionStorage.removeItem(activityKey);return sb.auth.signOut({scope:'local'})}
+ profileDialog?.close();
+ if(currentUser?.id){
+  const prefix='ew-switch:'+currentUser.id+':';
+  try{
+   for(let i=sessionStorage.length-1;i>=0;i--){
+    const key=sessionStorage.key(i);
+    if(key?.startsWith(prefix))sessionStorage.removeItem(key);
+   }
+  }catch(_){}
+ }
  window.EW_OFFLINE?.logout();
  await window.EW_PUSH?.disable().catch(err=>console.error(err));
  return sb.auth.signOut({scope:'local'});
 }
 function recordActivity(){
  lastTouch=Date.now();
- try{localStorage.setItem(activityKey,String(lastTouch))}catch(_){}
+ try{activityStorage.setItem(activityKey,String(lastTouch))}catch(_){}
 }
 function savedActivity(){
- try{const value=Number(localStorage.getItem(activityKey));return value>0?value:0}catch(_){return 0}
+ try{const value=Number(activityStorage.getItem(activityKey));return value>0?value:0}catch(_){return 0}
 }
 async function checkInactivity(){
  if(!currentUser||personalDevice||expiring||Date.now()-lastTouch<idleLimit)return;
@@ -63,9 +82,14 @@ async function checkInactivity(){
   showLogin();alertBox('Session terminée après 15 minutes d’inactivité.');
  }catch(err){error(err)}finally{expiring=false}
 }
+let reportedRoleActivity=0;
 function handleActivity(){
  if(currentUser&&!personalDevice&&Date.now()-lastTouch>=idleLimit){checkInactivity();return}
  recordActivity();
+ if(roleContext&&lastTouch-reportedRoleActivity>=1000){
+  reportedRoleActivity=lastTouch;
+  window.parent.postMessage({type:'ew-role-activity'},location.origin);
+ }
 }
 function isManager(person=profile){return ['admin','chef'].includes(person?.role)}
 function hasPermission(key,person=profile){
@@ -141,14 +165,14 @@ async function publicPage(token){sessionBar.innerHTML='';main('<section class="c
  buttonEvents({login:()=>{history.replaceState(null,'',location.pathname);if(currentUser)render();else showLogin()}})
  }catch(e){main('<section class="card error">Documentation indisponible. Vérifie la connexion et réessaie.</section>');error(e)}}
 function showLogin(){sessionBar.innerHTML='';if(!sb){main('<section class="card error">Connexion à la base indisponible.</section>');return}
- main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWorkshop <span>Plans</span></strong></div><div class="ew-login-intro"><h1>Bienvenue</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWorkshop Plans</p></section></div>`);
+ main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWorkshop <span>Plans</span></strong></div><div class="ew-login-intro"><h1>${roleContext?'Connexion '+roleNames[requestedRole]:'Bienvenue'}</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWorkshop Plans</p></section></div>`);
  $('#ew-password-toggle').onclick=()=>{const x=$('#ew-login-pass');x.type=x.type==='password'?'text':'password'};
  $('#loginForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const r=await sb.auth.signInWithPassword({email:String(f.get('username')||'').trim().toLowerCase()+'@elecworkshop.invalid',password:f.get('password')});if(r.error)throw r.error;await storeDeviceMode(f.has('personalDevice'));await signedIn()}catch(ex){$('#loginError').hidden=false;$('#loginError').textContent=ex.message}}}
 function validAccountPassword(value){
  return Array.from(value).length>=10&&new TextEncoder().encode(value).length<=72;
 }
 function showPasswordSetup(){
- currentUser=null;profile=null;window.EW_OFFLINE?.logout();
+ currentUser=null;profile=null;if(!roleContext)window.EW_OFFLINE?.logout();
  sessionBar.innerHTML='';
  main(`<div class="ew-login"><section class="ew-login-card">
  <div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWorkshop <span>Plans</span></strong></div>
@@ -205,11 +229,17 @@ async function authRequest(request){
  try{return await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Délai de connexion dépassé.')),8000)})])}
  finally{clearTimeout(timer)}
 }
-async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&&connectionError(s.error))throw s.error;if(s.error||!s.data.user){window.EW_OFFLINE?.logout();showLogin();return}
+async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&&connectionError(s.error))throw s.error;if(s.error||!s.data.user){if(!roleContext)window.EW_OFFLINE?.logout();showLogin();return}
  const passwordSetup=s.data.user.app_metadata?.ew_password_setup;
- if(passwordSetup&&passwordSetup!=='complete'){showPasswordSetup();return}
+ if(!roleContext&&passwordSetup&&passwordSetup!=='complete'){showPasswordSetup();return}
  currentUser=s.data.user;
- const r=await sb.from('profiles').select('*').eq('id',currentUser.id).single();if(r.error||!r.data?.active){await signOutDevice();showLogin();alertBox('Compte sans profil actif : contactez l’administrateur.',true);return}profile=r.data;
+ const r=await sb.from('profiles').select('*').eq('id',currentUser.id).single();
+ if(r.error||!r.data?.active||(roleContext&&r.data.role!==requestedRole)){
+  await signOutDevice();currentUser=null;profile=null;showLogin();
+  alertBox(roleContext?'Utilise un compte actif avec le profil '+roleNames[requestedRole]+'.':'Compte sans profil actif : contactez l’administrateur.',true);return;
+ }
+ if(roleContext&&passwordSetup&&passwordSetup!=='complete'){showPasswordSetup();return}
+ profile=r.data;
  lastTouch=savedActivity();
  if(!personalDevice&&(!lastTouch||Date.now()-lastTouch>=idleLimit)){lastTouch=0;await checkInactivity();return}
  if(personalDevice)recordActivity();
@@ -255,52 +285,63 @@ function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  const extra=isSiteView()?[]:[['reports','message','Signalements'],['notifications','bell','Notifications'],['backup','database','Sauvegardes'],...(canManageAccounts()?[['accounts','users','Utilisateurs']]:[])];
  if(isSiteView()&&!nav.some(item=>item[0]===tab)&&tab!=='offline')tab='home';
  const tabs=[...nav,...extra],selected=tabs.find(x=>x[0]===tab)||nav[0],notifCount=data.notifications.filter(n=>n.recipient_id===currentUser.id&&!n.is_read&&!notificationTreated(n)).length;
- main(`<div class="ew-app">${demo?renderProfileSwitcher():''}<aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav" aria-label="Navigation principale">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
- if(demo) {
-  $('#ew-test-profile').onchange=async e=>{
-   const selected=e.currentTarget,previous=profile.role;
-   selected.disabled=true;
-   if(!demo.select(selected.value))return;
-   try{tab='home';selectedCabinet=null;await demoSignIn();$('#ew-test-profile')?.focus()}
-   catch(err){demo.select(previous);await demoSignIn();error(err)}
-  };
- }
+ main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav" aria-label="Navigation principale">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
  $$('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
  $('#ew-search-open').onclick=openSearch;$('#ew-scan').onclick=openScanner;
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
  const pages={home:isSiteView()?renderSiteHome:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
-function openProfileDemo(){
- if(demo||!canManageAccounts()||profileDemoDialog?.open)return;
+function openProfileSwitcher(){
+ if(roleContext||!canManageAccounts()||profileDialog?.open)return;
+ if(!navigator.onLine){alertBox('Reconnecte-toi pour changer de profil.',true);return}
  const dialog=document.createElement('dialog');
  dialog.className='ew-profile-dialog';
- dialog.setAttribute('aria-label','Tester un profil');
- dialog.innerHTML=`<div class="ew-profile-dialog-bar"><strong>Mode test</strong><button type="button" class="secondary" autofocus>Retour à mon compte</button></div>
-  <iframe sandbox="allow-scripts allow-forms" title="Profils de démonstration"></iframe>`;
- const frame=dialog.querySelector('iframe');
- const url=new URL('./profile-demo.html',location.href);
- const build=document.querySelector('meta[name="ew-build"]')?.content;
- if(/^[a-f0-9]{40}$/.test(build||''))url.searchParams.set('v',build);
- frame.src=url.href;
- const close=dialog.querySelector('button');
- close.onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{profileDemoDialog=null;dialog.remove();$('#ew-profile-entry')?.focus()},{once:true});
+ dialog.setAttribute('aria-label','Changer de profil');
+ dialog.innerHTML=`<div class="ew-profile-dialog-bar">
+  <label for="ew-real-role">Profil</label>
+  <select id="ew-real-role"><option value="">Choisir…</option>${Object.entries(roleNames).map(([role,label])=>`<option value="${role}">${label}</option>`).join('')}</select>
+  <button type="button" class="secondary" autofocus>Retour Admin</button>
+ </div>
+ <p class="ew-role-help">Choisis un profil et connecte-toi une première fois avec son identifiant et son mot de passe.</p>
+ <iframe title="Profil sélectionné" hidden></iframe>`;
+ const frame=dialog.querySelector('iframe'),role=dialog.querySelector('select'),help=dialog.querySelector('p');
+ let lastRole='';
+ const mayLeave=()=>{
+  const work=frame.contentDocument?.querySelector('.ew-editor-backdrop,.ew-symbol-manager,form[data-ew-update-dirty="true"]');
+  if(!work)return true;
+  const warning=dialog.querySelector('[role=status]')||document.createElement('p');
+  warning.setAttribute('role','status');
+  warning.className='ew-role-warning';
+  warning.textContent='Ferme le schéma ou le formulaire avant de changer de profil.';
+  dialog.querySelector('.ew-profile-dialog-bar').after(warning);
+  return false;
+ };
+ const releaseWarning=()=>dialog.querySelector('[role=status]')?.remove();
+ role.onchange=()=>{
+  if(!mayLeave()){role.value=lastRole;return}
+  releaseWarning();
+  lastRole=role.value;
+  help.hidden=!!lastRole;frame.hidden=!lastRole;
+  if(!lastRole){frame.removeAttribute('src');return}
+  const url=new URL('./',location.href);
+  url.searchParams.set('ew-role',lastRole);
+  url.searchParams.set('ew-owner',currentUser.id);
+  frame.src=url.href;
+ };
+ dialog.querySelector('button').onclick=()=>{if(mayLeave())dialog.close()};
+ dialog.addEventListener('cancel',e=>{if(!mayLeave())e.preventDefault()});
+ const activity=e=>{
+  if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data?.type==='ew-role-activity')handleActivity();
+ };
+ window.addEventListener('message',activity);
+ dialog.addEventListener('close',()=>{
+  window.removeEventListener('message',activity);profileDialog=null;dialog.remove();
+  $('#ew-profile-entry')?.focus();
+ },{once:true});
  document.body.append(dialog);
- profileDemoDialog=dialog;
+ profileDialog=dialog;
  dialog.showModal();
-}
-function renderProfileSwitcher(){
- const options=[['admin','Admin'],['cableur','Atelier'],['terrain','Chantier'],['referent','Référent']];
- return `<section class="ew-test-toolbar"><label for="ew-test-profile">Tester un profil</label><select id="ew-test-profile">${options.map(([role,label])=>`<option value="${role}" ${profile.role===role?'selected':''}>${label}</option>`).join('')}</select><p>Données de démonstration</p></section>`;
-}
-async function demoSignIn(){
- const session=await sb.auth.getUser();
- currentUser=session.data.user;
- const result=await sb.from('profiles').select('*').eq('id',currentUser.id).single();
- if(result.error||!result.data?.active)throw Error('Profil de démonstration indisponible.');
- profile=result.data;
- await loadAll();
- render();
+ role.focus();
 }
 function renderSiteHome(affairId){
  const v=$('#view');
@@ -312,7 +353,7 @@ function renderSiteCabinet(){
  tab='home';render();
  const c=cabinetById(selectedCabinet);if(!c)return;
  const a=affairById(c.affair_id),v=$('#view'),docs=orderedDocuments(data.documents.filter(d=>d.cabinet_id===c.id));
- v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card"><h2>Schémas</h2>${a?affairActions(a):''}${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button><button class="secondary" data-site-annotation="${esc(d.id)}">+ Annotation</button>`:''}${personalDevice?`<button class="secondary" data-site-offline="${esc(d.id)}">Disponible hors connexion</button>`:''}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
+ v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card"><h2>Schémas</h2>${a?affairActions(a):''}${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button><button class="secondary" data-site-annotation="${esc(d.id)}">Commentaire de folio</button>`:''}${personalDevice?`<button class="secondary" data-site-offline="${esc(d.id)}">Disponible hors connexion</button>`:''}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
  $('#siteBack',v).onclick=()=>a?openAffair(a.id):render();
  bindAffairActions(v);
  $$('[data-site-offline]',v).forEach(b=>b.onclick=()=>downloadOffline(b,data.documents.find(d=>d.id===b.dataset.siteOffline)));
@@ -327,12 +368,12 @@ function renderHome(){const v=$('#view');
  const last=data.cabinets.slice().reverse().slice(0,4);
  const stat=(kind,label,value)=>`<div class="ew-stat" data-open="${kind}"><span class="ew-stat-icon">${ewIcon(kind==='clients'?'users':kind==='affairs'?'briefcase':kind==='cabinets'?'cabinet':'file',25)}</span><span class="ew-stat-label">${label}</span><strong>${value}</strong>${ewIcon('chevron',17)}</div>`;
  v.innerHTML=`<section class="ew-hero"><div class="ew-hero-top"><h1>Bonjour ${esc(profile.full_name==='Administrateur'?'Alexandre':profile.full_name)}</h1><span class="ew-admin-pill">${ewIcon('shield',15)} ${esc(profile.role)}</span></div></section>
- ${!demo&&canManageAccounts()?'<button type="button" class="secondary ew-profile-entry" id="ew-profile-entry">Tester un profil</button>':''}
+ ${!roleContext&&canManageAccounts()?'<button type="button" class="secondary ew-profile-entry" id="ew-profile-entry">Changer de profil</button>':''}
  <div class="ew-search">${ewIcon('search',22)}<input id="ew-global-search" autocomplete="off" placeholder="Rechercher un client, une affaire, une armoire…" aria-label="Rechercher les dossiers"></div>
  <div class="ew-stats">${stat('clients','Clients',data.clients.length)}${stat('affairs','Affaires',data.affairs.length)}${stat('cabinets','Armoires',data.cabinets.length)}${stat('documents','Documents',data.documents.length)}</div>
  <section class="ew-section"><div class="ew-section-header"><h2>Armoires récentes</h2><button data-action="folders">Voir tout ${ewIcon('chevron',18)}</button></div><div class="ew-list">${last.map(c=>{const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),pub=data.documents.find(d=>d.cabinet_id===c.id&&d.status==='published');return `<button class="ew-recent" data-cabinet="${c.id}"><span class="ew-recent-icon">${ewIcon('cabinet',28)}</span><span class="ew-recent-main"><small>${esc(cl?.name||'Client')} · ${esc(a?.year||'')}</small><strong>${esc(a?.name||'Affaire')}</strong><span>${esc(c.name)}</span></span><span class="ew-recent-right"><em class="ew-status ${pub?'is-live':''}">${pub?'PDF publié':'En préparation'}</em>${ewIcon('chevron',19)}</span></button>`}).join('')||'<p class="ew-empty">Aucune armoire. Vous pouvez créer votre première affaire.</p>'}</div></section>
  ${isCreator()?`<button class="ew-fab" data-action="create" aria-label="Créer une affaire">${ewIcon('plus',24)}</button>`:''}`;
- $('#ew-profile-entry')?.addEventListener('click',openProfileDemo);
+ $('#ew-profile-entry')?.addEventListener('click',openProfileSwitcher);
  buttonEvents({create:openCreateAffair,folders:()=>{tab='folders';render()}});
  $$('[data-cabinet]').forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.cabinet;renderCabinet()});
  $$('[data-open]').forEach(b=>b.onclick=()=>{tab=b.dataset.open==='clients'||b.dataset.open==='affairs'||b.dataset.open==='cabinets'?'folders':'documents';render()});
@@ -615,7 +656,7 @@ function renderAnnotations(filter='open'){
 function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${!isSiteView()?`<button data-go="reports">${ewIcon('message',21)} Signalements ${ewIcon('chevron',19)}</button>`:''}${!isSiteView()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
  if($('#manageSymbols'))$('#manageSymbols').onclick=()=>manageSymbolLibrary().catch(error);
  $('#accountPersonalDevice').onchange=async e=>{try{await storeDeviceMode(e.target.checked);renderAccount()}catch(err){e.target.checked=personalDevice;error(err)}};
- $$('[data-go]').forEach(b=>b.onclick=()=>{tab=b.dataset.go;render()});$('#logoutApp').onclick=async()=>{if(demo){demo.select('admin');tab='home';await demoSignIn();return}await signOutDevice();currentUser=null;profile=null;showLogin()}}
+ $$('[data-go]').forEach(b=>b.onclick=()=>{tab=b.dataset.go;render()});$('#logoutApp').onclick=async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}}
 
 async function manageSymbolLibrary(){if(!isManager())throw Error('Droits de gestion requis.');if(!navigator.onLine)throw Error('Connecte-toi pour modifier la bibliothèque partagée.');return window.EW_SYMBOLS.open({sb,user:currentUser})}
 
@@ -704,7 +745,7 @@ function openAccountForm(person){
 
 function openUpload(c){if(!hasPermission('upload'))return;const m=modal(`<h2>Importer un PDF — ${esc(c.name)}</h2><p class="warning">Le document sera un brouillon, invisible des clients jusqu'à publication.</p><form id="uploadForm"><label>Fichier PDF (max 50 Mo)</label><input type="file" accept="application/pdf,.pdf" id="file" required><label>Révision</label><input id="rev" value="A" required><button id="sendFile">Importer</button></form>`);$('#uploadForm',m).onsubmit=async e=>{e.preventDefault();const file=$('#file',m).files[0];if(!file||file.type!=='application/pdf'||file.size>52428800)return alert('Choisissez un fichier PDF de 50 Mo maximum.');try{$('#sendFile',m).disabled=true;const path=`${c.id}/${uuid()}.pdf`;const up=await sb.storage.from('plans-drafts').upload(path,file,{contentType:'application/pdf'});if(up.error)throw up.error;await add('documents',{cabinet_id:c.id,revision:$('#rev',m).value.trim(),filename:file.name,storage_path:path,uploader_id:currentUser.id,status:'draft'});m.remove();await refresh();selectedCabinet=c.id;renderCabinet();alertBox('PDF brouillon importé. Publication requise.')}catch(e){error(e);$('#sendFile',m).disabled=false}}}
 async function docUrl(d){if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
-async function openDocument(id){const d=data.documents.find(x=>x.id===id);if(!d)return;try{const url=await docUrl(d),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a><button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">+ Annotation</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
+async function openDocument(id){const d=data.documents.find(x=>x.id===id);if(!d)return;try{const url=await docUrl(d),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a><button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
  $('#editDrawing',m).onclick=async e=>{
   const button=e.currentTarget;button.disabled=true;
   try{await window.EW_OFFLINE.onlineEditor(d,()=>{if(navigator.onLine&&m.isConnected)drawNotes(d,m)})}catch(err){error(err)}finally{button.disabled=false}
@@ -1024,6 +1065,7 @@ function showExportFile(file){
  });
 }
 async function offlineStart(expectedUser){
+ if(roleContext)return false;
  const identity=await window.EW_OFFLINE.resume();
  if(!identity||(expectedUser&&identity.id!==expectedUser))return false;
  currentUser={id:identity.id};profile=identity.profile;sessionBar.innerHTML='';
@@ -1033,17 +1075,16 @@ function updateOfflineScreen(){
  const view=$('#view')||app;
  if(view.querySelector('[data-offline-list]'))window.EW_OFFLINE.render(view).catch(error);
 }
-async function init(){if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
+async function init(){if(roleContext)document.addEventListener('input',event=>{const form=event.target.closest?.('form');if(form&&form.id!=='loginForm')form.dataset.ewUpdateDirty='true'});if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
  window.EW_OFFLINE.init({
   client:sb,canAccessDocument,canManageSymbols:()=>isManager(),manageSymbols:manageSymbolLibrary,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),canSend:()=>hasPermission('send'),
-  report:error,submit:submitCorrectionRequest,isActiveAnnotation,annotate:(d,page,max)=>openAnnotation(d,null,page,max),
+  report:error,submit:submitCorrectionRequest,isActiveAnnotation,
   openOnline:async id=>{await loadAll();await openDocument(id)},
   back:async()=>{tab='account';await signedIn()},
   signOut:async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}
  });
- if(demo){personalDevice=false;await demoSignIn();return}
  window.addEventListener('ew-offline-change',updateOfflineScreen);
- window.EW_PUSH?.init({client:sb,getUser:()=>currentUser,isPersonal:()=>personalDevice});
+ if(!roleContext)window.EW_PUSH?.init({client:sb,getUser:()=>currentUser,isPersonal:()=>personalDevice});
  const token=new URL(location.href).searchParams.get('qr');if(token&&!standalone()){await publicPage(token);return}
  if(!navigator.onLine){
   if(!await offlineStart()){if(token)await publicPage(token);else showLogin()}

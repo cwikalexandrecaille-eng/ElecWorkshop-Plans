@@ -4,7 +4,47 @@ const PREFIX='EW_DRAW_V1:', MIN_ZOOM=.5, clamp=(n,a=0,b=1)=>Math.max(a,Math.min(
 const E=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e};
 const BUILTIN_SYMBOLS=[{"id":"builtin:disjoncteur","slug":"disjoncteur","name":"Disjoncteur 1P","category":"Protection","paths":[["r",0.485,0.035,0.03,0.03],["l",0.5,0.065,0.5,0.18],["l",0.48,0.16,0.52,0.2],["l",0.52,0.16,0.48,0.2],["l",0.425,0.235,0.5,0.43],["l",0.5,0.43,0.5,0.61],["l",0.5,0.61,0.553,0.61],["l",0.553,0.61,0.553,0.685],["l",0.553,0.685,0.5,0.685],["b",0.5,0.685,0.594,0.685,0.594,0.78,0.5,0.78],["l",0.5,0.78,0.5,0.935],["r",0.485,0.935,0.03,0.03]],"active":true},{"id":"builtin:disjoncteur-1pn","slug":"disjoncteur-1pn","name":"Disjoncteur 1P + N","category":"Protection","paths":[["r",0.325,0.035,0.03,0.03],["l",0.34,0.065,0.34,0.18],["l",0.32,0.16,0.36,0.2],["l",0.36,0.16,0.32,0.2],["l",0.265,0.235,0.34,0.43],["l",0.34,0.43,0.34,0.61],["r",0.325,0.935,0.03,0.03],["r",0.645,0.035,0.03,0.03],["l",0.66,0.065,0.66,0.18],["l",0.64,0.16,0.68,0.2],["l",0.68,0.16,0.64,0.2],["l",0.585,0.235,0.66,0.43],["l",0.66,0.43,0.66,0.61],["l",0.66,0.61,0.713,0.61],["l",0.713,0.61,0.713,0.685],["l",0.713,0.685,0.66,0.685],["b",0.66,0.685,0.754,0.685,0.754,0.78,0.66,0.78],["l",0.66,0.78,0.66,0.935],["r",0.645,0.935,0.03,0.03],["d",0.26,0.365,0.715,0.365],["l",0.34,0.61,0.34,0.935]],"active":true},{"id":"builtin:disjoncteur-2p","slug":"disjoncteur-2p","name":"Disjoncteur 2P","category":"Protection","paths":[["r",0.325,0.035,0.03,0.03],["l",0.34,0.065,0.34,0.18],["l",0.32,0.16,0.36,0.2],["l",0.36,0.16,0.32,0.2],["l",0.265,0.235,0.34,0.43],["l",0.34,0.43,0.34,0.61],["l",0.34,0.61,0.393,0.61],["l",0.393,0.61,0.393,0.685],["l",0.393,0.685,0.34,0.685],["b",0.34,0.685,0.434,0.685,0.434,0.78,0.34,0.78],["l",0.34,0.78,0.34,0.935],["r",0.325,0.935,0.03,0.03],["r",0.645,0.035,0.03,0.03],["l",0.66,0.065,0.66,0.18],["l",0.64,0.16,0.68,0.2],["l",0.68,0.16,0.64,0.2],["l",0.585,0.235,0.66,0.43],["l",0.66,0.43,0.66,0.61],["l",0.66,0.61,0.713,0.61],["l",0.713,0.61,0.713,0.685],["l",0.713,0.685,0.66,0.685],["b",0.66,0.685,0.754,0.685,0.754,0.78,0.66,0.78],["l",0.66,0.78,0.66,0.935],["r",0.645,0.935,0.03,0.03],["d",0.26,0.365,0.715,0.365]],"active":true},{"id":"builtin:disjoncteur-diff-2p","slug":"disjoncteur-diff-2p","name":"Disjoncteur différentiel 2P","category":"Protection","paths":[["r",0.325,0.035,0.03,0.03],["l",0.34,0.065,0.34,0.18],["l",0.32,0.16,0.36,0.2],["l",0.36,0.16,0.32,0.2],["l",0.265,0.235,0.34,0.43],["l",0.34,0.43,0.34,0.61],["l",0.34,0.61,0.393,0.61],["l",0.393,0.61,0.393,0.685],["l",0.393,0.685,0.34,0.685],["b",0.34,0.685,0.434,0.685,0.434,0.78,0.34,0.78],["l",0.34,0.78,0.34,0.935],["r",0.325,0.935,0.03,0.03],["r",0.645,0.035,0.03,0.03],["l",0.66,0.065,0.66,0.18],["l",0.64,0.16,0.68,0.2],["l",0.68,0.16,0.64,0.2],["l",0.585,0.235,0.66,0.43],["l",0.66,0.43,0.66,0.61],["l",0.66,0.61,0.713,0.61],["l",0.713,0.61,0.713,0.685],["l",0.713,0.685,0.66,0.685],["b",0.66,0.685,0.754,0.685,0.754,0.78,0.66,0.78],["l",0.66,0.78,0.66,0.935],["r",0.645,0.935,0.03,0.03],["d",0.26,0.365,0.715,0.365],["d",0.22,0.33,0.78,0.33],["d",0.22,0.33,0.22,0.82],["d",0.22,0.82,0.78,0.82],["d",0.22,0.55,0.78,0.55],["d",0.22,0.73,0.78,0.73],["e",0.5,0.56,0.265,0.052]],"active":true},{"id":"builtin:disjoncteur-3p","slug":"disjoncteur-3p","name":"Disjoncteur 3P","category":"Protection","paths":[["r",0.205,0.035,0.03,0.03],["l",0.22,0.065,0.22,0.18],["l",0.2,0.16,0.24,0.2],["l",0.24,0.16,0.2,0.2],["l",0.145,0.235,0.22,0.43],["l",0.22,0.43,0.22,0.61],["l",0.22,0.61,0.273,0.61],["l",0.273,0.61,0.273,0.685],["l",0.273,0.685,0.22,0.685],["b",0.22,0.685,0.314,0.685,0.314,0.78,0.22,0.78],["l",0.22,0.78,0.22,0.935],["r",0.205,0.935,0.03,0.03],["r",0.485,0.035,0.03,0.03],["l",0.5,0.065,0.5,0.18],["l",0.48,0.16,0.52,0.2],["l",0.52,0.16,0.48,0.2],["l",0.425,0.235,0.5,0.43],["l",0.5,0.43,0.5,0.61],["l",0.5,0.61,0.553,0.61],["l",0.553,0.61,0.553,0.685],["l",0.553,0.685,0.5,0.685],["b",0.5,0.685,0.594,0.685,0.594,0.78,0.5,0.78],["l",0.5,0.78,0.5,0.935],["r",0.485,0.935,0.03,0.03],["r",0.765,0.035,0.03,0.03],["l",0.78,0.065,0.78,0.18],["l",0.76,0.16,0.8,0.2],["l",0.8,0.16,0.76,0.2],["l",0.705,0.235,0.78,0.43],["l",0.78,0.43,0.78,0.61],["l",0.78,0.61,0.833,0.61],["l",0.833,0.61,0.833,0.685],["l",0.833,0.685,0.78,0.685],["b",0.78,0.685,0.874,0.685,0.874,0.78,0.78,0.78],["l",0.78,0.78,0.78,0.935],["r",0.765,0.935,0.03,0.03],["d",0.14,0.365,0.835,0.365]],"active":true},{"id":"builtin:disjoncteur-diff-3p","slug":"disjoncteur-diff-3p","name":"Disjoncteur différentiel 3P","category":"Protection","paths":[["r",0.205,0.035,0.03,0.03],["l",0.22,0.065,0.22,0.18],["l",0.2,0.16,0.24,0.2],["l",0.24,0.16,0.2,0.2],["l",0.145,0.235,0.22,0.43],["l",0.22,0.43,0.22,0.61],["l",0.22,0.61,0.273,0.61],["l",0.273,0.61,0.273,0.685],["l",0.273,0.685,0.22,0.685],["b",0.22,0.685,0.314,0.685,0.314,0.78,0.22,0.78],["l",0.22,0.78,0.22,0.935],["r",0.205,0.935,0.03,0.03],["r",0.485,0.035,0.03,0.03],["l",0.5,0.065,0.5,0.18],["l",0.48,0.16,0.52,0.2],["l",0.52,0.16,0.48,0.2],["l",0.425,0.235,0.5,0.43],["l",0.5,0.43,0.5,0.61],["l",0.5,0.61,0.553,0.61],["l",0.553,0.61,0.553,0.685],["l",0.553,0.685,0.5,0.685],["b",0.5,0.685,0.594,0.685,0.594,0.78,0.5,0.78],["l",0.5,0.78,0.5,0.935],["r",0.485,0.935,0.03,0.03],["r",0.765,0.035,0.03,0.03],["l",0.78,0.065,0.78,0.18],["l",0.76,0.16,0.8,0.2],["l",0.8,0.16,0.76,0.2],["l",0.705,0.235,0.78,0.43],["l",0.78,0.43,0.78,0.61],["l",0.78,0.61,0.833,0.61],["l",0.833,0.61,0.833,0.685],["l",0.833,0.685,0.78,0.685],["b",0.78,0.685,0.874,0.685,0.874,0.78,0.78,0.78],["l",0.78,0.78,0.78,0.935],["r",0.765,0.935,0.03,0.03],["d",0.14,0.365,0.835,0.365],["d",0.1,0.33,0.9,0.33],["d",0.1,0.33,0.1,0.82],["d",0.1,0.82,0.9,0.82],["d",0.1,0.55,0.9,0.55],["d",0.1,0.73,0.9,0.73],["e",0.5,0.56,0.385,0.052]],"active":true},{"id":"builtin:disjoncteur-4p","slug":"disjoncteur-4p","name":"Disjoncteur 4P","category":"Protection","paths":[["r",0.135,0.035,0.03,0.03],["l",0.15,0.065,0.15,0.18],["l",0.13,0.16,0.17,0.2],["l",0.17,0.16,0.13,0.2],["l",0.075,0.235,0.15,0.43],["l",0.15,0.43,0.15,0.61],["l",0.15,0.61,0.203,0.61],["l",0.203,0.61,0.203,0.685],["l",0.203,0.685,0.15,0.685],["b",0.15,0.685,0.244,0.685,0.244,0.78,0.15,0.78],["l",0.15,0.78,0.15,0.935],["r",0.135,0.935,0.03,0.03],["r",0.368,0.035,0.03,0.03],["l",0.383,0.065,0.383,0.18],["l",0.363,0.16,0.403,0.2],["l",0.403,0.16,0.363,0.2],["l",0.308,0.235,0.383,0.43],["l",0.383,0.43,0.383,0.61],["l",0.383,0.61,0.436,0.61],["l",0.436,0.61,0.436,0.685],["l",0.436,0.685,0.383,0.685],["b",0.383,0.685,0.477,0.685,0.477,0.78,0.383,0.78],["l",0.383,0.78,0.383,0.935],["r",0.368,0.935,0.03,0.03],["r",0.602,0.035,0.03,0.03],["l",0.617,0.065,0.617,0.18],["l",0.597,0.16,0.637,0.2],["l",0.637,0.16,0.597,0.2],["l",0.542,0.235,0.617,0.43],["l",0.617,0.43,0.617,0.61],["l",0.617,0.61,0.67,0.61],["l",0.67,0.61,0.67,0.685],["l",0.67,0.685,0.617,0.685],["b",0.617,0.685,0.711,0.685,0.711,0.78,0.617,0.78],["l",0.617,0.78,0.617,0.935],["r",0.602,0.935,0.03,0.03],["r",0.835,0.035,0.03,0.03],["l",0.85,0.065,0.85,0.18],["l",0.83,0.16,0.87,0.2],["l",0.87,0.16,0.83,0.2],["l",0.775,0.235,0.85,0.43],["l",0.85,0.43,0.85,0.61],["l",0.85,0.61,0.903,0.61],["l",0.903,0.61,0.903,0.685],["l",0.903,0.685,0.85,0.685],["b",0.85,0.685,0.944,0.685,0.944,0.78,0.85,0.78],["l",0.85,0.78,0.85,0.935],["r",0.835,0.935,0.03,0.03],["d",0.07,0.365,0.905,0.365]],"active":true},{"id":"builtin:disjoncteur-diff-4p","slug":"disjoncteur-diff-4p","name":"Disjoncteur différentiel 4P","category":"Protection","paths":[["r",0.135,0.035,0.03,0.03],["l",0.15,0.065,0.15,0.18],["l",0.13,0.16,0.17,0.2],["l",0.17,0.16,0.13,0.2],["l",0.075,0.235,0.15,0.43],["l",0.15,0.43,0.15,0.61],["l",0.15,0.61,0.203,0.61],["l",0.203,0.61,0.203,0.685],["l",0.203,0.685,0.15,0.685],["b",0.15,0.685,0.244,0.685,0.244,0.78,0.15,0.78],["l",0.15,0.78,0.15,0.935],["r",0.135,0.935,0.03,0.03],["r",0.368,0.035,0.03,0.03],["l",0.383,0.065,0.383,0.18],["l",0.363,0.16,0.403,0.2],["l",0.403,0.16,0.363,0.2],["l",0.308,0.235,0.383,0.43],["l",0.383,0.43,0.383,0.61],["l",0.383,0.61,0.436,0.61],["l",0.436,0.61,0.436,0.685],["l",0.436,0.685,0.383,0.685],["b",0.383,0.685,0.477,0.685,0.477,0.78,0.383,0.78],["l",0.383,0.78,0.383,0.935],["r",0.368,0.935,0.03,0.03],["r",0.602,0.035,0.03,0.03],["l",0.617,0.065,0.617,0.18],["l",0.597,0.16,0.637,0.2],["l",0.637,0.16,0.597,0.2],["l",0.542,0.235,0.617,0.43],["l",0.617,0.43,0.617,0.61],["l",0.617,0.61,0.67,0.61],["l",0.67,0.61,0.67,0.685],["l",0.67,0.685,0.617,0.685],["b",0.617,0.685,0.711,0.685,0.711,0.78,0.617,0.78],["l",0.617,0.78,0.617,0.935],["r",0.602,0.935,0.03,0.03],["r",0.835,0.035,0.03,0.03],["l",0.85,0.065,0.85,0.18],["l",0.83,0.16,0.87,0.2],["l",0.87,0.16,0.83,0.2],["l",0.775,0.235,0.85,0.43],["l",0.85,0.43,0.85,0.61],["l",0.85,0.61,0.903,0.61],["l",0.903,0.61,0.903,0.685],["l",0.903,0.685,0.85,0.685],["b",0.85,0.685,0.944,0.685,0.944,0.78,0.85,0.78],["l",0.85,0.78,0.85,0.935],["r",0.835,0.935,0.03,0.03],["d",0.07,0.365,0.905,0.365],["d",0.03,0.33,0.97,0.33],["d",0.03,0.33,0.03,0.82],["d",0.03,0.82,0.97,0.82],["d",0.03,0.55,0.97,0.55],["d",0.03,0.73,0.97,0.73],["e",0.5,0.56,0.455,0.052]],"active":true},{"id":"builtin:disjoncteur-moteur-3p","slug":"disjoncteur-moteur-3p","name":"Disjoncteur moteur 3P","category":"Protection","paths":[["r",0.205,0.035,0.03,0.03],["l",0.22,0.065,0.22,0.18],["l",0.2,0.16,0.24,0.2],["l",0.24,0.16,0.2,0.2],["l",0.145,0.235,0.22,0.43],["l",0.22,0.43,0.22,0.61],["l",0.22,0.61,0.273,0.61],["l",0.273,0.61,0.273,0.685],["l",0.273,0.685,0.22,0.685],["b",0.22,0.685,0.314,0.685,0.314,0.78,0.22,0.78],["l",0.22,0.78,0.22,0.935],["r",0.205,0.935,0.03,0.03],["r",0.485,0.035,0.03,0.03],["l",0.5,0.065,0.5,0.18],["l",0.48,0.16,0.52,0.2],["l",0.52,0.16,0.48,0.2],["l",0.425,0.235,0.5,0.43],["l",0.5,0.43,0.5,0.61],["l",0.5,0.61,0.553,0.61],["l",0.553,0.61,0.553,0.685],["l",0.553,0.685,0.5,0.685],["b",0.5,0.685,0.594,0.685,0.594,0.78,0.5,0.78],["l",0.5,0.78,0.5,0.935],["r",0.485,0.935,0.03,0.03],["r",0.765,0.035,0.03,0.03],["l",0.78,0.065,0.78,0.18],["l",0.76,0.16,0.8,0.2],["l",0.8,0.16,0.76,0.2],["l",0.705,0.235,0.78,0.43],["l",0.78,0.43,0.78,0.61],["l",0.78,0.61,0.833,0.61],["l",0.833,0.61,0.833,0.685],["l",0.833,0.685,0.78,0.685],["b",0.78,0.685,0.874,0.685,0.874,0.78,0.78,0.78],["l",0.78,0.78,0.78,0.935],["r",0.765,0.935,0.03,0.03],["d",0.14,0.365,0.835,0.365],["r",0.11,0.62,0.78,0.27],["r",0.14,0.72,0.16,0.12],["l",0.175,0.815,0.21,0.75],["l",0.21,0.75,0.228,0.79],["l",0.228,0.79,0.264,0.73],["r",0.42,0.72,0.16,0.12],["l",0.455,0.815,0.49,0.75],["l",0.49,0.75,0.508,0.79],["l",0.508,0.79,0.544,0.73],["r",0.7,0.72,0.16,0.12],["l",0.735,0.815,0.77,0.75],["l",0.77,0.75,0.788,0.79],["l",0.788,0.79,0.824,0.73],["d",0.11,0.35,0.89,0.35]],"active":true},{"id":"builtin:contact-no","slug":"contact-no","name":"Contact NO (schéma électrique)","category":"Commande","paths":[["r",0.47,0.03,0.06,0.055],["l",0.5,0.085,0.5,0.3],["l",0.5,0.3,0.38,0.68],["l",0.5,0.73,0.5,0.915],["r",0.47,0.915,0.06,0.055],["l",0.47,0.73,0.53,0.73]],"active":true},{"id":"builtin:contact-nf","slug":"contact-nf","name":"Contact NF (schéma électrique)","category":"Commande","paths":[["r",0.47,0.03,0.06,0.055],["l",0.5,0.085,0.5,0.3],["l",0.5,0.3,0.38,0.69],["l",0.38,0.69,0.5,0.73],["l",0.5,0.73,0.5,0.915],["r",0.47,0.915,0.06,0.055],["l",0.36,0.42,0.55,0.42]],"active":true},{"id":"builtin:bobine","slug":"bobine","name":"Bobine relais","category":"Commande","paths":[["l",0.5,0,0.5,0.25],["r",0.2,0.25,0.6,0.5],["l",0.5,0.75,0.5,1]],"active":true},{"id":"builtin:moteur","slug":"moteur","name":"Moteur","category":"Puissance","paths":[["c",0.5,0.5,0.43],["t",0.5,0.56,"M"]],"active":true},{"id":"builtin:transformateur","slug":"transformateur","name":"Transformateur","category":"Puissance","paths":[["c",0.3,0.35,0.2],["c",0.3,0.65,0.2],["l",0.56,0.1,0.56,0.9],["c",0.8,0.35,0.18],["c",0.8,0.65,0.18]],"active":true},{"id":"builtin:voyant","slug":"voyant","name":"Voyant lumineux","category":"Signalisation","paths":[["c",0.5,0.5,0.4],["l",0.25,0.25,0.75,0.75],["l",0.25,0.75,0.75,0.25]],"active":true},{"id":"builtin:terre","slug":"terre","name":"Terre de protection","category":"Repérage","paths":[["l",0.5,0,0.5,0.5],["l",0.1,0.5,0.9,0.5],["l",0.25,0.7,0.75,0.7],["l",0.4,0.9,0.6,0.9]],"active":true},{"id":"builtin:bornier","slug":"bornier","name":"Borne","category":"Repérage","paths":[["l",0,0.5,1,0.5],["c",0.5,0.5,0.28]],"active":true},{"id":"builtin:arret-urgence","slug":"arret-urgence","name":"Arrêt d'urgence","category":"Commande","paths":[["c",0.5,0.5,0.43],["l",0.23,0.23,0.77,0.77],["l",0.77,0.23,0.23,0.77]],"active":true}];
 const decode=s=>{try{const a=typeof s==='string'&&s.startsWith(PREFIX)?JSON.parse(s.slice(PREFIX.length)):null;return Array.isArray(a)?a:null}catch{return null}};
-function draw(ctx,list,w,h){for(const o of list){ctx.save();ctx.lineJoin=ctx.lineCap='round';if(o.k==='white'){ctx.fillStyle='#fff';ctx.fillRect(Math.min(o.x,o.x2)*w,Math.min(o.y,o.y2)*h,Math.abs(o.x2-o.x)*w,Math.abs(o.y2-o.y)*h)}else if(o.k==='text'){ctx.fillStyle=o.color||'#30343a';ctx.font='bold '+Math.max(7,w*(o.fontSize||.025))+'px sans-serif';ctx.textBaseline='middle';ctx.fillText(o.text||'',o.x*w,o.y*h)}else if(o.k==='symbol'){renderSym(ctx,o,w,h)}else{ctx.strokeStyle=o.color||'#333';ctx.lineWidth=Math.max(1,w*(o.width||.003));if(o.k==='highlight'){ctx.globalAlpha=.35;ctx.strokeStyle=o.color||'#efc400'}ctx.beginPath();if(o.k==='pen'||o.k==='highlight'){(o.pts||[]).forEach((p,i)=>i?ctx.lineTo(p[0]*w,p[1]*h):ctx.moveTo(p[0]*w,p[1]*h))}else{ctx.moveTo(o.x*w,o.y*h);ctx.lineTo(o.x2*w,o.y2*h)}ctx.stroke()}ctx.restore()}}
+function draw(ctx,list,w,h){for(const o of list){ctx.save();ctx.lineJoin=ctx.lineCap='round';if(o.k==='white'){ctx.fillStyle='#fff';ctx.fillRect(Math.min(o.x,o.x2)*w,Math.min(o.y,o.y2)*h,Math.abs(o.x2-o.x)*w,Math.abs(o.y2-o.y)*h)}else if(o.k==='bubble'){
+  const box=bubbleBox(ctx,o,w,h);
+  return Math.hypot(px-box.ax,py-box.ay)<=tolerance||
+   (px>=box.x-tolerance&&px<=box.x+box.width+tolerance&&py>=box.y-tolerance&&py<=box.y+box.height+tolerance);
+ }
+ if(o.k==='text'){ctx.fillStyle=o.color||'#30343a';ctx.font='bold '+Math.max(7,w*(o.fontSize||.025))+'px sans-serif';ctx.textBaseline='middle';ctx.fillText(o.text||'',o.x*w,o.y*h)}else if(o.k==='bubble'){drawBubble(ctx,o,w,h)}else if(o.k==='symbol'){renderSym(ctx,o,w,h)}else{ctx.strokeStyle=o.color||'#333';ctx.lineWidth=Math.max(1,w*(o.width||.003));if(o.k==='highlight'){ctx.globalAlpha=.35;ctx.strokeStyle=o.color||'#efc400'}ctx.beginPath();if(o.k==='pen'||o.k==='highlight'){(o.pts||[]).forEach((p,i)=>i?ctx.lineTo(p[0]*w,p[1]*h):ctx.moveTo(p[0]*w,p[1]*h))}else{ctx.moveTo(o.x*w,o.y*h);ctx.lineTo(o.x2*w,o.y2*h)}ctx.stroke()}ctx.restore()}}
+
+function bubbleBox(ctx,o,w,h){
+ const size=Math.max(9,w*.032),step=size*1.25,pad=size*.55,limit=Math.max(size*6,w*.34);
+ const ax=clamp(o.x)*w,ay=clamp(o.y)*h,lines=[];
+ ctx.font='600 '+size+'px sans-serif';
+ let line='';
+ for(const word of String(o.text||'').trim().split(/\s+/)){
+  for(const char of (line?' ':'')+word){
+   if(line&&ctx.measureText(line+char).width>limit){
+    const space=line.lastIndexOf(' ');
+    if(space>0){lines.push(line.slice(0,space));line=line.slice(space+1)}
+    else{lines.push(line);line=''}
+   }
+   line+=char;
+  }
+ }
+ if(line.trim())lines.push(line.trim());
+ const width=Math.max(size*2,...lines.map(text=>ctx.measureText(text).width))+pad*2;
+ const height=lines.length*step+pad*2,offset=size*.85;
+ const x=clamp(ax+offset,2,Math.max(2,w-width-2));
+ const y=clamp(ay-height-offset,2,Math.max(2,h-height-2));
+ return {ax,ay,x,y,width,height,lines,step,pad,size};
+}
+function drawBubble(ctx,o,w,h){
+ const {ax,ay,x,y,width,height,lines,step,pad,size}=bubbleBox(ctx,o,w,h);
+ ctx.strokeStyle='#815914';ctx.fillStyle='#fff4cf';ctx.lineWidth=Math.max(1,size*.08);
+ ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(clamp(ax,x+pad,x+width-pad),clamp(ay,y+pad,y+height-pad));ctx.stroke();
+ ctx.beginPath();ctx.arc(ax,ay,size*.2,0,Math.PI*2);ctx.fill();ctx.stroke();
+ ctx.beginPath();
+ if(ctx.roundRect)ctx.roundRect(x,y,width,height,pad);
+ else ctx.rect(x,y,width,height);
+ ctx.fill();ctx.stroke();
+ ctx.fillStyle='#3c2a12';ctx.textBaseline='top';
+ lines.forEach((text,i)=>ctx.fillText(text,x+pad,y+pad+i*step));
+}
 
 function renderSym(ctx,o,w,h){
 const ww=(o.w||.07)*w,hh=(o.h||.09)*h;
@@ -119,7 +159,7 @@ async function exportCorrections(bytes,rows,referenceWidth){
 }
 
 function translateObject(o,dx,dy){o.x=clamp(o.x+dx);o.y=clamp(o.y+dy);if(o.x2!==undefined)o.x2=clamp(o.x2+dx);if(o.y2!==undefined)o.y2=clamp(o.y2+dy);if(o.pts)o.pts=o.pts.map(p=>[clamp(p[0]+dx),clamp(p[1]+dy)])}
-function hit(o,x,y,w,h,zoom){
+function hit(o,x,y,w,h,zoom,ctx){
  const tolerance=14/zoom,px=x*w,py=y*h;
  if(o.k==='symbol'){
   const angle=-(o.rotation||0)*Math.PI/180,dx=px-o.x*w,dy=py-o.y*h;
@@ -138,7 +178,7 @@ function hit(o,x,y,w,h,zoom){
   return Math.hypot(x0-t*dx,y0-t*dy)<=tolerance+(o.width||.003)*w/2;
  });
 }
-async function open({sb,document:doc,user,docUrl,initialPage=1,readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,onAnnotation,isActiveAnnotation=()=>true }){
+async function open({sb,document:doc,user,docUrl,initialPage=1,readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
 window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
@@ -206,8 +246,10 @@ function stepHistory(from,to,message){
  refreshHistory();paint();refreshSelection();setStatus(message);
 }
 function cancelText(){textForm.hidden=true;textTarget=null}
-function editText(target,item){
- textTarget={point:target,item};textInput.value=item?.text||'';
+function editText(target,item,kind=item?.k||'text'){
+ textTarget={point:target,item,kind};textInput.value=item?.text||'';
+ textLabel.firstChild.textContent=kind==='bubble'?'Commentaire de la bulle':'Texte sur le schéma';
+ textOk.textContent=kind==='bubble'?'Valider la bulle':'Valider le texte';
  textForm.hidden=false;textInput.focus();
 }
 textCancel.onclick=()=>{cancelText();selectMode('navigate')};
@@ -215,19 +257,15 @@ textInput.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault()
 textForm.onsubmit=e=>{
  e.preventDefault();
  const value=textInput.value.trim();if(!value||!textTarget)return;
- const {point,item}=textTarget;
- const object=item||{k:'text',id:crypto.randomUUID(),x:point?.x,y:point?.y,color:color.value,fontSize:Number(fontSize.value)/Math.max(1,baseW)};
+ const {point,item,kind}=textTarget;
+ const object=item||{k:kind,id:crypto.randomUUID(),x:point?.x,y:point?.y,color:color.value,fontSize:Number(fontSize.value)/Math.max(1,baseW)};
  object.text=value;if(!item)items.push(object);
- cancelText();selectMode('select');selectedId=object.id;commitChange('Texte mis à jour · Enregistrer pour conserver.');
+ cancelText();selectMode('select');selectedId=object.id;commitChange((kind==='bubble'?'Bulle mise à jour':'Texte mis à jour')+' · Enregistrer pour conserver.');
 };
 const setStatus=(s,error=false)=>{info.textContent=s;info.style.color=error?'#a52b2b':''};
-function selectMode(m){cancelText();mode=m;if(m!=='select')selectedId=null;refreshSelection();Object.entries(buttons).forEach(([k,b])=>b.classList.toggle('is-active',k===m));refreshHistory();ink.style.cursor=m==='navigate'?'grab':m==='text'?'text':'crosshair';setStatus(m==='navigate'?(correctionAuthor?'Envoyé par '+correctionAuthor:'Navigation : un doigt pour déplacer, deux pour zoomer. Touchez un renvoi PDF pour changer de folio.'):'Outil actif : '+buttons[m]?.textContent+'. Deux doigts pour naviguer.')}
-const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['Surligneur','highlight'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['⌫ Gomme','erase'],['↶ Annuler','undo'],['↷ Rétablir','redo']];
+function selectMode(m){cancelText();mode=m;if(m!=='select')selectedId=null;refreshSelection();Object.entries(buttons).forEach(([k,b])=>b.classList.toggle('is-active',k===m));refreshHistory();ink.style.cursor=m==='navigate'?'grab':m==='text'?'text':'crosshair';setStatus(m==='bubble'?'Touche le schéma à l’endroit où tu veux poser la bulle.':m==='navigate'?(correctionAuthor?'Envoyé par '+correctionAuthor:'Navigation : un doigt pour déplacer, deux pour zoomer. Touchez un renvoi PDF pour changer de folio.'):'Outil actif : '+buttons[m]?.textContent+'. Deux doigts pour naviguer.')}
+const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['Surligneur','highlight'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['+ Annotation','bubble'],['⌫ Gomme','erase'],['↶ Annuler','undo'],['↷ Rétablir','redo']];
 for(const [name,k]of choices){const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(busy)return;if(k==='undo')return stepHistory(undoStack,redoStack,'Modification annulée.');if(k==='redo')return stepHistory(redoStack,undoStack,'Modification rétablie.');if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
-if(onAnnotation&&!readOnly){
- const note=E('button','+ Annotation','secondary');note.type='button';tools.append(note);
- note.onclick=()=>{if(!busy){cancelText();onAnnotation(page,pdf.numPages)}};
-}
 if(onSubmitCorrections&&!readOnly){
 const send=E('button','Envoyer au référent','secondary');send.type='button';tools.insertBefore(send,buttons.pen);
 send.onclick=async()=>{
@@ -239,11 +277,11 @@ try{setStatus(await onSubmitCorrections())}catch(e){setStatus(e.message,true)}fi
 const byId=id=>items.find(o=>o.id===id);
 const selected=()=>byId(selectedId);
 const members=()=>{const o=selected();return !o?[]:(o.grouped&&o.groupId)?items.filter(q=>q.groupId===o.groupId&&q.grouped):[o]};
-function refreshSelection(){const o=selected();actions.hidden=mode!=='select'||!o;editTextBtn.disabled=!o||o.k!=='text';if(o?.k==='text'){fontSize.value=String(clamp(Math.round((o.fontSize||.025)*Math.max(1,baseW)),8,48));fontDisplay.textContent=fontSize.value+' px'}groupBtn.disabled=!o||!o.groupId||o.grouped;splitBtn.disabled=!o||!o.groupId||!o.grouped;rotateBtn.disabled=growBtn.disabled=shrinkBtn.disabled=!o||o.k!=='symbol'}
+function refreshSelection(){const o=selected();actions.hidden=mode!=='select'||!o;editTextBtn.disabled=!o||!['text','bubble'].includes(o.k);editTextBtn.textContent=o?.k==='bubble'?'Modifier la bulle':'Modifier texte';if(o?.k==='text'){fontSize.value=String(clamp(Math.round((o.fontSize||.025)*Math.max(1,baseW)),8,48));fontDisplay.textContent=fontSize.value+' px'}groupBtn.disabled=!o||!o.groupId||o.grouped;splitBtn.disabled=!o||!o.groupId||!o.grouped;rotateBtn.disabled=growBtn.disabled=shrinkBtn.disabled=!o||o.k!=='symbol'}
 function mutate(msg){commitChange(msg+' · Enregistrer pour conserver.')}
 fontSize.oninput=()=>{const px=Number(fontSize.value);fontDisplay.textContent=px+' px';const o=selected();if(mode==='select'&&o?.k==='text'){o.fontSize=px/Math.max(1,baseW);paint()}};
 fontSize.onchange=()=>{if(mode==='select'&&selected()?.k==='text')mutate('Taille du texte modifiée')};
-editTextBtn.onclick=()=>{const o=selected();if(o?.k==='text')editText(null,o)};
+editTextBtn.onclick=()=>{const o=selected();if(o&&['text','bubble'].includes(o.k))editText(null,o)};
 groupBtn.onclick=()=>{const o=selected();if(!o?.groupId)return;items.filter(q=>q.groupId===o.groupId).forEach(q=>q.grouped=true);mutate('Regroupé')};
 splitBtn.onclick=()=>{const o=selected();if(!o?.groupId)return;items.filter(q=>q.groupId===o.groupId).forEach(q=>q.grouped=false);mutate('Dissocié')};
 rotateBtn.onclick=()=>{const o=selected();if(!o||o.k!=='symbol')return;o.rotation=((o.rotation||0)+90)%360;mutate('Rotation effectuée')};
@@ -294,7 +332,7 @@ items.push(...group);library.hidden=true;libForm.replaceChildren();selectMode('s
 selectMode('navigate');
 const activeRows=()=>rows.filter(isActiveAnnotation);
 const pageRows=()=>activeRows().filter(r=>r.page===page&&decode(r.content));
-function paint(){const ctx=ink.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ink.width,ink.height);ctx.setTransform(inkScale*zoom,0,0,inkScale*zoom,tx*inkScale,ty*inkScale);for(const r of pageRows())if(!own||r.author_id!==user.id||r.visibility!==visibility.value)draw(ctx,decode(r.content),baseW,baseH);draw(ctx,items,baseW,baseH);if(mode==='select'&&selected()){const o=selected(),px=o.x*baseW,py=o.y*baseH;ctx.save();ctx.strokeStyle='#557992';ctx.setLineDash([5,4]);ctx.strokeRect(px-(o.k==='symbol'?(o.w||.07)*baseW/2:4)-5,py-(o.k==='symbol'?(o.h||.09)*baseH/2:16)-5,o.k==='symbol'?(o.w||.07)*baseW+10:Math.max(30,String(o.text||'').length*9),o.k==='symbol'?(o.h||.09)*baseH+10:25);ctx.restore()}if(draft)draw(ctx,[draft],baseW,baseH)}
+function paint(){const ctx=ink.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ink.width,ink.height);ctx.setTransform(inkScale*zoom,0,0,inkScale*zoom,tx*inkScale,ty*inkScale);for(const r of pageRows())if(!own||r.author_id!==user.id||r.visibility!==visibility.value)draw(ctx,decode(r.content),baseW,baseH);draw(ctx,items,baseW,baseH);if(mode==='select'&&selected()){const o=selected(),px=o.x*baseW,py=o.y*baseH;ctx.save();ctx.strokeStyle='#557992';ctx.setLineDash([5,4]);if(o.k==='bubble'){const b=bubbleBox(ctx,o,baseW,baseH);ctx.strokeRect(b.x-2,b.y-2,b.width+4,b.height+4)}else ctx.strokeRect(px-(o.k==='symbol'?(o.w||.07)*baseW/2:4)-5,py-(o.k==='symbol'?(o.h||.09)*baseH/2:16)-5,o.k==='symbol'?(o.w||.07)*baseW+10:Math.max(30,String(o.text||'').length*9),o.k==='symbol'?(o.h||.09)*baseH+10:25);ctx.restore()}if(draft)draw(ctx,[draft],baseW,baseH)}
 function load(preserveHistory=false){
  const drawingRows=pageRows().filter(r=>r.author_id===user.id&&r.visibility===visibility.value);
  own=drawingRows[0]||null;
@@ -494,7 +532,7 @@ async function followLink(link){
 function norm(p){const b=stage.getBoundingClientRect();const x=(p.clientX-b.left)/b.width,y=(p.clientY-b.top)/b.height;return{x:clamp(x),y:clamp(y),inside:x>=0&&x<=1&&y>=0&&y<=1}}
 function middle(){const a=[...pointers.values()];return{x:(a[0].clientX+a[1].clientX)/2,y:(a[0].clientY+a[1].clientY)/2}}
 function distance(){const a=[...pointers.values()];return Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)}
-function objectAt(point){return [...items].reverse().find(o=>hit(o,point.x,point.y,baseW,baseH,zoom))}
+function objectAt(point){return [...items].reverse().find(o=>hit(o,point.x,point.y,baseW,baseH,zoom,ink.getContext('2d')))}
 let tapAction=null;
 ink.addEventListener('pointerdown',e=>{
  if(busy||!textForm.hidden||e.button!==0)return;
@@ -513,7 +551,7 @@ ink.addEventListener('pointerdown',e=>{
   drag=selectedId?{x:point.x,y:point.y,list:members()}:null;
   refreshSelection();paint();return;
  }
- if(mode==='erase'||mode==='text'){tapAction={mode,x:e.clientX,y:e.clientY};return}
+ if(mode==='erase'||mode==='text'||mode==='bubble'){tapAction={mode,x:e.clientX,y:e.clientY};return}
  const highlight=mode==='highlight';
  draft={k:mode,id:crypto.randomUUID(),x:point.x,y:point.y,x2:point.x,y2:point.y,pts:[[point.x,point.y]],color:highlight?'#efc400':color.value,width:Number(stroke.value)*(highlight?.004:.001)};
  paint();
@@ -557,7 +595,7 @@ function finish(e){
   const action=tapAction;tapAction=null;const point=norm(e);
   if(!point.inside||Math.hypot(e.clientX-action.x,e.clientY-action.y)>14)return;
   const object=objectAt(point);
-  if(action.mode==='text'){editText(point,object?.k==='text'?object:null);return}
+  if(action.mode==='text'||action.mode==='bubble'){editText(point,object?.k===action.mode?object:null,action.mode);return}
   if(object){items=items.filter(o=>o!==object);mutate('Annotation effacée')}
   else setStatus('Touchez une annotation pour l’effacer.');
   return;

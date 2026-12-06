@@ -1,9 +1,10 @@
 (() => {
   'use strict';
+  if (window.parent !== window && new URLSearchParams(location.search).has('ew-role')) return;
   const current = document.querySelector('meta[name="ew-build"]')?.content;
   if (!/^[a-f0-9]{40}$/.test(current || '')) return;
   const root = new URL('./', location.href);
-  const workSelector = '.ew-editor-backdrop, .ew-symbol-manager, form[data-ew-update-dirty="true"]';
+  const workSelector = '.ew-editor-backdrop, .ew-symbol-manager, .ew-profile-dialog[open], form[data-ew-update-dirty="true"]';
   const hasWork = () => !!document.querySelector(workSelector);
   let available, screen, action, message, checking = false, applying = false;
   let presentationFrame = 0;
