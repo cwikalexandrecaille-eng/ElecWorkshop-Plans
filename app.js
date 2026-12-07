@@ -934,11 +934,51 @@ function openAddCabinet(a){
 function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOCUMENTS</small><h1>Bibliothèque des schémas</h1><p>${data.documents.length} PDF enregistrés</p></div></div><div class="ew-doc-list">${orderedDocuments(data.documents).map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',28)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">${esc(cabinetName(d.cabinet_id))} · Rév. ${esc(String(d.revision||'').toUpperCase())}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${esc(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button></div></div></div>`).join('')||'<p class="ew-empty">Aucun document disponible.</p>'}</div>`;$$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf))}
 function isDrawing(annotation){return String(annotation?.content||'').startsWith('EW_DRAW_V1:')}
 async function openCorrections(id,page){const d=data.documents.find(x=>x.id===id);if(!d)return;try{await window.EW_OFFLINE.onlineEditor(d,undefined,{readOnly:true,initialPage:page})}catch(err){error(err)}}
+const openAnnotationPlans=new Set();
 function renderAnnotations(filter='open'){
- const v=$('#view'),all=data.annotations.filter(n=>!isSiteView()||n.author_id===currentUser.id).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),rows=annotationRows(all,filter);
- v.innerHTML=`<div class="ew-screen-title"><div><small>NOTES ET CORRECTIONS</small><h1>Annotations</h1><p>Commentaires et modifications liés aux révisions des schémas.</p></div></div>${annotationFilters(all,filter)}<div class="ew-list">${rows.map(n=>{const d=data.documents.find(x=>x.id===n.document_id);return `<button class="ew-recent" data-annotation="${esc(n.id)}" data-openpdf="${n.document_id}" data-correction-page="${isDrawing(n)?esc(n.page||1):''}"><span class="ew-recent-icon">${ewIcon('pen',23)}</span><span class="ew-recent-main"><small>${esc(cabinetName(d?.cabinet_id))} · Rév. ${esc(String(d?.revision||'').toUpperCase())} · Page ${esc(n.page||1)} · ${esc(annotationStatusLabel(n))}</small><strong>${esc(d?.filename||'Document')}</strong><span>${isDrawing(n)?'Correction graphique':'Commentaire : '+esc(String(n.content||'').slice(0,80))}</span></span>${ewIcon('chevron',19)}</button>`}).join('')||`<p class="ew-empty">${filter==='closed'?'Aucune annotation traitée.':filter==='all'?'Aucune annotation pour le moment.':'Aucune annotation à traiter.'}</p>`}</div>`;
- $$('[data-note-filter]',v).forEach(b=>b.onclick=()=>renderAnnotations(b.dataset.noteFilter));
- $$('[data-annotation]',v).forEach(b=>b.onclick=()=>openAnnotationDetails(b.dataset.annotation));
+ const view=$('#view');
+ const all=data.annotations.filter(n=>!isSiteView()||n.author_id===currentUser.id)
+  .sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+ const plans=new Map(),documents=new Map(data.documents.map(d=>[d.id,d]));
+ for(const note of annotationRows(all,filter)){
+  const document=documents.get(note.document_id);
+  if(!document)continue;
+  if(!plans.has(document.id))plans.set(document.id,{document,count:0,pages:new Map()});
+  const group=plans.get(document.id),page=Math.max(1,Number(note.page)||1);
+  if(!group.pages.has(page))group.pages.set(page,[]);
+  group.pages.get(page).push(note);
+  group.count++;
+ }
+ const renderNote=note=>{
+  const label=isDrawing(note)?'Correction graphique':String(note.content||'');
+  return `<button type="button" class="ew-annotation-note" data-annotation="${esc(note.id)}">
+   <span><strong>${esc(label)}</strong><small>${note.visibility==='personal'?'Personnelle':'Partagée'} · ${esc(annotationStatusLabel(note))}</small></span>${ewIcon('chevron',16)}
+  </button>`;
+ };
+ const renderPlan=({document,count,pages})=>{
+  const context=[cabinetName(document.cabinet_id),document.revision?'Rév. '+String(document.revision).toUpperCase():''].filter(Boolean).join(' · ');
+  return `<details class="ew-folder-group ew-annotation-plan" data-annotation-plan="${esc(document.id)}" ${openAnnotationPlans.has(document.id)?'open':''}>
+   <summary>${ewIcon('chevron',16)}${ewIcon('file',19)}
+    <span class="ew-annotation-summary"><strong>${esc(document.filename)}</strong><small>${esc(context)}</small></span>
+    <span class="ew-annotation-count">${count} annotation${count===1?'':'s'}</span>
+   </summary>
+   <div class="ew-annotation-pages">${[...pages].sort(([a],[b])=>a-b).map(([page,notes])=>`
+    <section class="ew-annotation-page">
+     <div class="ew-annotation-page-head"><h2>Page ${page}</h2><button type="button" class="secondary" data-annotation-open="${esc(document.id)}" data-annotation-page="${page}">Ouvrir cette page</button></div>
+     ${notes.map(renderNote).join('')}
+    </section>`).join('')}</div>
+  </details>`;
+ };
+ const empty=filter==='closed'?'Aucune annotation traitée.':filter==='all'?'Aucune annotation pour le moment.':'Aucune annotation à traiter.';
+ view.innerHTML=`<div class="ew-screen-title"><div><h1>Annotations</h1></div></div>
+  ${annotationFilters(all,filter)}<div class="ew-annotation-plans">${[...plans.values()].map(renderPlan).join('')||`<p class="ew-empty">${empty}</p>`}</div>`;
+ $$('[data-note-filter]',view).forEach(button=>button.onclick=()=>renderAnnotations(button.dataset.noteFilter));
+ $$('[data-annotation-plan]',view).forEach(plan=>plan.addEventListener('toggle',()=>{
+  if(plan.open)openAnnotationPlans.add(plan.dataset.annotationPlan);
+  else openAnnotationPlans.delete(plan.dataset.annotationPlan);
+ }));
+ $$('[data-annotation-open]',view).forEach(button=>button.onclick=()=>openCorrections(button.dataset.annotationOpen,Number(button.dataset.annotationPage)));
+ $$('[data-annotation]',view).forEach(button=>button.onclick=()=>openAnnotationDetails(button.dataset.annotation,()=>renderAnnotations(filter)));
 }
 function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${!isSiteView()?`<button data-go="reports">${ewIcon('message',21)} Signalements ${ewIcon('chevron',19)}</button>`:''}${!isSiteView()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
  if(roleContext){$('#logoutApp')?.remove();$('#accountPersonalDevice')?.closest('section')?.remove();$('#pushSettings')?.remove()}

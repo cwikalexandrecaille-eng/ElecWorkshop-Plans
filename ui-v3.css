@@ -365,3 +365,20 @@ body .modal button{font-size:13px!important}
 .ew-folder-cabinet span{flex:1;min-width:0;overflow-wrap:anywhere}
 .ew-folder-cabinet svg{flex:none}
 .ew-folder-empty{margin:5px 0;font-size:12px;color:#536477}
+
+.ew-annotation-plans{display:grid;gap:8px;min-width:0}
+.ew-annotation-plans .ew-annotation-plan{margin:0;background:#fff;border:1px solid #dfe6ee;border-radius:12px}
+.ew-annotation-plan>summary{min-height:54px}
+.ew-annotation-summary{display:grid;min-width:0;gap:2px;flex:1}
+.ew-annotation-summary small{color:#53677b;font-size:12px;overflow-wrap:anywhere}
+.ew-annotation-count{font-size:11px;color:#204b78;background:#edf4fb;border-radius:8px;padding:4px 6px;white-space:nowrap;flex:none}
+.ew-annotation-pages{padding:0 10px 8px}
+.ew-annotation-page{border-top:1px solid #e6edf3;padding:6px 0}
+.ew-annotation-page-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ew-annotation-page-head h2{margin:0!important;font-size:13px!important}
+#app .ew-annotation-page-head button{min-height:44px;padding:5px 8px!important;margin:0;font-size:12px!important}
+#app .ew-annotation-note{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;margin:2px 0 0;padding:7px 8px!important;text-align:left;background:#f4f7fa!important;color:#24374b!important;border:0!important;box-shadow:none!important;border-radius:8px!important}
+.ew-annotation-note>span{display:grid;gap:2px;min-width:0}
+.ew-annotation-note strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ew-annotation-note small{color:#53677b;font-size:11px}
+.ew-annotation-note>svg{flex:none}
