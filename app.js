@@ -452,16 +452,82 @@ function renderHome(){const v=$('#view');
  $$('[data-open]').forEach(b=>b.onclick=()=>{tab=b.dataset.open==='clients'||b.dataset.open==='affairs'||b.dataset.open==='cabinets'?'folders':'documents';render()});
  $('#ew-global-search').onclick=openSearch;
 }
-function renderFolders(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOSSIERS</small><h1>Mes dossiers</h1><p>Clients, affaires et armoires.</p></div>${isCreator()?'<button data-action="create">+ Nouvelle affaire</button>':''}</div><div class="ew-search">${ewIcon('search',22)}<input id="filterCabinet" placeholder="Rechercher dans les dossiers…" aria-label="Rechercher"></div><div id="foldersList" class="ew-list"></div><div id="emptyAffairs"></div>`;
- const draw=()=>{const t=$('#filterCabinet').value.toLowerCase();$('#foldersList').innerHTML=data.cabinets.filter(c=>{const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id);return !t||[c.name,a?.name,cl?.name,a?.year].some(s=>String(s||'').toLowerCase().includes(t))}).map(c=>{const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),ec=data.end_clients.find(x=>x.id===a?.end_client_id);return `<button class="ew-recent" data-cabinet="${c.id}"><span class="ew-recent-icon">${ewIcon('cabinet',27)}</span><span class="ew-recent-main"><small>${esc(cl?.name||'Client')} ${ec?'› '+esc(ec.name):''} · ${esc(a?.year)}</small><strong>${esc(a?.name||'Affaire')}</strong><span>${esc(c.name)}</span></span>${ewIcon('chevron',20)}</button>`}).join('')||'<p class="ew-empty">Aucune armoire trouvée.</p>';$$('[data-cabinet]').forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.cabinet;renderCabinet()})};$('#filterCabinet').oninput=draw;draw();buttonEvents({create:openCreateAffair});
- if(isManager()){
-  const empty=data.affairs.filter(a=>!data.cabinets.some(c=>c.affair_id===a.id));
-  const list=$('#emptyAffairs',v);
-  if(empty.length){
-   list.innerHTML=`<section class="card"><h2>Affaires sans armoire</h2>${empty.map(a=>`<div class="item"><b>${esc(a.name)} · ${esc(a.year)}</b><div class="toolbar"><button class="secondary" data-empty-affair="${esc(a.id)}">Supprimer l’affaire</button></div></div>`).join('')}</section>`;
-   $$('[data-empty-affair]',list).forEach(b=>b.onclick=()=>{const a=empty.find(x=>x.id===b.dataset.emptyAffair);if(a)changeTrash('affair',a.id,a.name,true)});
-  }
+const openFolderGroups=new Set();
+function renderFolders(){
+ const view=$('#view'),editable=!roleContext&&isCreator(),manager=!roleContext&&isManager();
+ view.innerHTML=`<div class="ew-screen-title"><div><h1>Mes dossiers</h1></div>
+  ${editable?'<button data-action="create">+ Nouvelle affaire</button>':''}</div>
+  <div class="ew-search">${ewIcon('search',22)}<input id="filterCabinet" type="search" placeholder="Rechercher dans les dossiers…" aria-label="Rechercher"></div>
+  <div id="foldersList" class="ew-folder-tree"></div>`;
+ const input=$('#filterCabinet',view),list=$('#foldersList',view);
+ const normalize=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const byName=(a,b)=>a.label.localeCompare(b.label,'fr',{numeric:true});
+ const group=(map,id,label)=>{
+  if(!map.has(id))map.set(id,{id,label,children:new Map(),count:0});
+  return map.get(id);
+ };
+ const cabinetRows=new Map();
+ for(const cabinet of data.cabinets){
+  if(!cabinetRows.has(cabinet.affair_id))cabinetRows.set(cabinet.affair_id,[]);
+  cabinetRows.get(cabinet.affair_id).push(cabinet);
  }
+ const clients=new Map(data.clients.map(c=>[c.id,c.name]));
+ const finalClients=new Map(data.end_clients.map(c=>[c.id,c.name]));
+ function details(node,path,icon,body,searching){
+  const key=JSON.stringify([...path,node.id]),open=searching||openFolderGroups.has(key);
+  return `<details class="ew-folder-group" data-folder-key="${esc(key)}" ${open?'open':''}>
+   <summary>${ewIcon('chevron',16)}${ewIcon(icon,18)}<strong>${esc(node.label)}</strong>
+   <span class="ew-folder-total" aria-label="${node.count} armoire(s)">${node.count}</span></summary>
+   <div class="ew-folder-children">${body}</div>
+  </details>`;
+ }
+ function draw(){
+  const terms=normalize(input.value).trim().split(/\s+/).filter(Boolean),searching=terms.length>0;
+  const tree=new Map();
+  for(const affair of data.affairs){
+   const client=clients.get(affair.client_id)||'Client';
+   const year=String(affair.year||'Sans année');
+   const final=finalClients.get(affair.end_client_id)||'Sans client final';
+   const common=[client,year,final,affair.name].join(' ');
+   const all=cabinetRows.get(affair.id)||[];
+   const cabinets=all.filter(c=>terms.every(term=>normalize(common+' '+c.name).includes(term)));
+   const empty=!all.length&&(editable||manager)&&terms.every(term=>normalize(common).includes(term));
+   if(!cabinets.length&&!empty)continue;
+   const clientNode=group(tree,affair.client_id||'',client);
+   const yearNode=group(clientNode.children,year,year);
+   const finalNode=group(yearNode.children,affair.end_client_id||'',final);
+   for(const node of [clientNode,yearNode,finalNode])node.count+=cabinets.length;
+   finalNode.children.set(affair.id,{affair,label:affair.name,cabinets});
+  }
+  const affairRows=node=>[...node.children.values()].sort(byName).map(({affair,label,cabinets})=>`
+   <section class="ew-folder-affair">
+    <h2>${esc(label)}</h2>
+    ${cabinets.length?cabinets.slice().sort((a,b)=>a.name.localeCompare(b.name,'fr',{numeric:true})).map(c=>`
+     <button type="button" class="ew-folder-cabinet" data-cabinet="${esc(c.id)}">
+      ${ewIcon('cabinet',18)}<span>${esc(c.name)}</span>${ewIcon('chevron',16)}
+     </button>`).join(''):`
+     <p class="ew-folder-empty">Aucune armoire</p>
+     <div class="toolbar">
+      ${editable?`<button class="secondary" data-add-empty-affair="${esc(affair.id)}">Ajouter une armoire</button>`:''}
+      ${manager?`<button class="secondary" data-empty-affair="${esc(affair.id)}">Supprimer l’affaire</button>`:''}
+     </div>`}
+   </section>`).join('');
+  const finalRows=(node,path)=>[...node.children.values()].sort(byName).map(final=>details(final,path,'users',affairRows(final),searching)).join('');
+  const yearRows=node=>[...node.children.values()].sort((a,b)=>(Number(b.id)||0)-(Number(a.id)||0)).map(year=>details(year,[node.id],'folder',finalRows(year,[node.id,year.id]),searching)).join('');
+  list.innerHTML=[...tree.values()].sort(byName).map(node=>details(node,[],'briefcase',yearRows(node),searching)).join('')||
+   `<p class="ew-empty">${searching?'Aucun dossier trouvé.':'Aucun dossier disponible.'}</p>`;
+  if(!searching)$$('details',list).forEach(group=>group.addEventListener('toggle',()=>{
+   if(group.open)openFolderGroups.add(group.dataset.folderKey);else openFolderGroups.delete(group.dataset.folderKey);
+  }));
+ }
+ list.addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if(!button)return;
+  if(button.dataset.cabinet){const cabinet=cabinetById(button.dataset.cabinet);if(cabinet)openCabinet(cabinet)}
+  if(button.dataset.addEmptyAffair)openAddCabinet(affairById(button.dataset.addEmptyAffair));
+  if(button.dataset.emptyAffair){const a=affairById(button.dataset.emptyAffair);if(a)changeTrash('affair',a.id,a.name,true)}
+ });
+ input.oninput=draw;draw();buttonEvents({create:openCreateAffair});
 }
 function askUnsaved(saveLabel='Enregistrer'){
  const existing=document.querySelector('.ew-unsaved-dialog[open]');
@@ -798,7 +864,7 @@ function annotationFilters(rows,filter){
 }
 function renderCabinet(){if(isSiteView())return renderSiteCabinet();tab='folders';render();const c=cabinetById(selectedCabinet);if(!c)return;const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),docs=orderedDocuments(data.documents.filter(x=>x.cabinet_id===c.id)),siblings=data.cabinets.filter(x=>x.affair_id===c.affair_id),container=$('#view');
  const nameOfStatus=s=>({published:'publié',archived:'archivé',draft:'brouillon',trashed:'corbeille'}[s]||s);
- container.innerHTML=`<div class="ew-breadcrumb"><button id="back">${ewIcon('home',17)}</button><span>${esc(cl?.name||'Client')}</span>${ewIcon('chevron',14)}<span>${esc(a?.year||'')}</span>${ewIcon('chevron',14)}<span>${esc(a?.name||'Affaire')}</span>${ewIcon('chevron',14)}<strong>${esc(c.name)}</strong></div>
+ container.innerHTML=`<div class="ew-breadcrumb"><button id="back" aria-label="Retour aux dossiers">${ewIcon('home',17)}</button><span>${esc(cl?.name||'Client')}</span>${ewIcon('chevron',14)}<span>${esc(a?.year||'')}</span>${ewIcon('chevron',14)}<span>${esc(a?.name||'Affaire')}</span>${ewIcon('chevron',14)}<strong>${esc(c.name)}</strong></div>
  <div class="ew-cab-identity"><span class="ew-cab-avatar">${ewIcon('cabinet',44)}</span><span><h1>${esc(c.name)}</h1><p>Armoire électrique</p><small>Projet : ${esc(a?.name)} · Année : ${esc(a?.year)} · Client : ${esc(cl?.name)}</small><p>Référent · ${esc(data.profiles.find(p=>p.id===a?.referent_id&&p.active)?.full_name||'À affecter')}</p>${a&&isManager()?'<div class="toolbar"><button class="secondary" id="assignReferent">Affecter le référent</button><button class="secondary" id="cabinetOptions">Options</button></div>':''}</span></div>
  <section class="card" aria-label="Armoires de cette affaire"><h2>Armoires de cette affaire (${siblings.length})</h2><div class="toolbar">${siblings.map(item=>`<button type="button" class="secondary" data-affair-cabinet="${esc(item.id)}" ${item.id===c.id?'disabled aria-current="true"':''}>${esc(item.name)}</button>`).join('')}</div>${a&&isCreator()?'<div class="toolbar"><button type="button" id="addAffairCabinet">+ Ajouter une armoire à cette affaire</button></div>':''}</section>
  ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button type="button" id="openLabel">${ewIcon('qr',27)}<strong>Étiquette QR</strong><span>Aperçu et export</span></button></div></section>

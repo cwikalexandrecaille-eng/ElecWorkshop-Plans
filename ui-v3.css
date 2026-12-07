@@ -346,3 +346,22 @@ body .modal button{font-size:13px!important}
 .ew-search-no-results{margin:0;padding:11px 14px;border-top:1px solid #e6ecf2;color:#596a7d;font-size:13px}
 
 .ew-search-field #siteSearch:focus-visible{outline:2px solid #739dc5!important;outline-offset:1px}
+
+.ew-folder-tree{display:grid;gap:8px;min-width:0}
+.ew-folder-tree>.ew-folder-group{background:#fff;border:1px solid #dfe6ee;border-radius:12px}
+.ew-folder-group+ .ew-folder-group{margin-top:4px}
+.ew-folder-tree>.ew-folder-group+ .ew-folder-group{margin-top:0}
+.ew-folder-group summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 10px;box-sizing:border-box;cursor:pointer;list-style:none;color:#273d54}
+.ew-folder-group summary::-webkit-details-marker{display:none}
+.ew-folder-group summary svg{flex:none;color:#39678b}
+.ew-folder-group[open]>summary>svg:first-child{transform:rotate(90deg)}
+.ew-folder-group summary strong{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.ew-folder-total{flex:none;min-width:22px;text-align:right;font-size:12px;color:#516477}
+.ew-folder-children{border-left:1px solid #e1eaf2;margin:0 6px 6px 12px;padding-left:4px;min-width:0}
+.ew-folder-affair{padding:5px 3px 4px 10px;min-width:0}
+.ew-folder-affair + .ew-folder-affair{border-top:1px solid #e8edf2}
+.ew-folder-affair h2{margin:5px 0!important;font-size:12px!important;font-weight:650;color:#536477;overflow-wrap:anywhere}
+#app .ew-folder-cabinet{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:7px 8px!important;margin:0 0 3px;text-align:left;background:#edf4fb!important;color:#204b78!important;box-shadow:none!important;border:0!important;border-radius:8px!important}
+.ew-folder-cabinet span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ew-folder-cabinet svg{flex:none}
+.ew-folder-empty{margin:5px 0;font-size:12px;color:#536477}
