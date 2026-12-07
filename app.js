@@ -376,19 +376,268 @@ async function refreshWorkspace(button){
   button.removeAttribute('aria-busy');
  }
 }
+const chatRoles={referent:'Référent',cableur:'Atelier',terrain:'Chantier',admin:'Admin',chef:'Chef atelier'};
+const chatDefaultRoles=['referent'];
+const chatDrafts=new Map();
+async function chatRpc(action,args={}){
+ const request=sb.rpc('direct_chat',{p_action:action,p_args:args});
+ const {data:result,error:failure}=await (request.abortSignal?.(AbortSignal.timeout(12000))||request);
+ if(failure)throw new Error(failure.message);
+ return result;
+}
+async function openChatSettings(){
+ const roles=await chatRpc('settings');
+ const box=modal(`<h2>Réglages des messages</h2><form class="ew-chat-settings">
+ <fieldset><legend>Avec qui les comptes Chantier peuvent-ils échanger ?</legend>
+ <label><input type="checkbox" id="chat-all-roles"> Tout le monde</label>
+ ${Object.entries(chatRoles).map(([role,label])=>`<label><input type="checkbox" name="role" value="${role}" ${roles.includes(role)?'checked':''}> ${label}</label>`).join('')}
+ </fieldset><div class="toolbar"><button type="submit">Enregistrer</button></div><p role="status"></p></form>`);
+ const form=box.querySelector('form'),all=form.querySelector('#chat-all-roles'),checks=[...form.querySelectorAll('[name=role]')];
+ const updateAll=()=>{all.checked=checks.every(check=>check.checked);all.indeterminate=!all.checked&&checks.some(check=>check.checked)};
+ updateAll();
+ checks.forEach(check=>check.onchange=updateAll);
+ all.onchange=()=>{checks.forEach(check=>check.checked=all.checked);updateAll()};
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const button=form.querySelector('button'),status=form.querySelector('[role=status]');
+  button.disabled=true;
+  try{await chatRpc('save_settings',{roles:checks.filter(check=>check.checked).map(check=>check.value)});box.remove()}
+  catch(err){status.textContent=err.message;button.disabled=false}
+ };
+}
+function fakeChat(action,args,changes){
+ const own=currentUser.id,roles=data.chatSettings||chatDefaultRoles,rows=data.direct_messages||[];
+ const canSend=person=>!!person&&((profile.role!=='terrain'||roles.includes(person.role))&&(person.role!=='terrain'||roles.includes(profile.role)));
+ const thread=rows.filter(row=>[row.sender_id,row.recipient_id].includes(own)&&[row.sender_id,row.recipient_id].includes(args.peer))
+  .sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
+ if(action==='inbox')return {data:data.profiles.filter(person=>person.id!==own).map(person=>{
+  const messages=rows.filter(row=>[row.sender_id,row.recipient_id].includes(person.id));
+  const latest=[...messages].sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];
+  return {id:person.id,full_name:person.full_name,role:person.role,can_send:canSend(person),
+   last_at:latest?.created_at,preview:latest?.body||(latest?.photo?'Photo':'Schéma'),
+   unread:messages.filter(row=>row.recipient_id===own&&!row.read_at).length};
+ }).filter(person=>person.can_send||person.last_at).sort((a,b)=>(b.last_at||'').localeCompare(a.last_at||''))};
+ if(action==='thread')return {data:thread.filter(row=>!args.before_at||row.created_at<args.before_at||
+  (row.created_at===args.before_at&&row.id<args.before_id)).slice(0,25)};
+ if(action==='read'){
+  changes('direct_messages',thread.filter(row=>row.recipient_id===own&&!row.read_at&&
+   (row.created_at<args.through_at||(row.created_at===args.through_at&&row.id<=args.through_id)))
+   .map(row=>({...row,read_at:new Date().toISOString()})));
+  return {data:true};
+ }
+ if(action==='send'&&canSend(data.profiles.find(person=>person.id===args.peer))){
+  const existing=thread.find(row=>row.sender_id===own&&row.nonce===args.nonce);
+  if(existing)return {data:existing.id};
+  const row={id:uuid(),nonce:args.nonce,sender_id:own,recipient_id:args.peer,body:args.body,photo:args.photo,
+   document_id:args.document_id,created_at:new Date().toISOString()};
+  changes('direct_messages',[row]);
+  return {data:row.id};
+ }
+ return {error:{message:'Action indisponible avec les droits de ce profil.'}};
+}
+async function chatPhoto(file){
+ if(file.size>20*1024*1024)throw new Error('Choisis une photo de moins de 20 Mo.');
+ const url=URL.createObjectURL(file);
+ try{
+  const image=new Image();image.src=url;await image.decode();
+  const canvas=document.createElement('canvas'),context=canvas.getContext('2d',{alpha:false});
+  for(const size of [1000,800,550,350]){
+   const scale=Math.min(1,size/Math.max(image.width,image.height));
+   canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+   context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+   context.drawImage(image,0,0,canvas.width,canvas.height);
+   const photo=canvas.toDataURL('image/jpeg',0.78);
+   if(photo.length<=350000&&photo.startsWith('data:image/jpeg;base64,'))return photo;
+  }
+  throw new Error('Cette photo est trop volumineuse.');
+ }finally{URL.revokeObjectURL(url)}
+}
+function chooseChatPlan(onChoose){
+ const plans=[...new Map([...catalogue.documents,...data.documents].filter(doc=>doc.status==='published').map(doc=>[doc.id,doc])).values()]
+  .map(doc=>({doc,title:[affairById(cabinetById(doc.cabinet_id)?.affair_id)?.name,cabinetById(doc.cabinet_id)?.name,doc.filename].filter(Boolean).join(' · ')}))
+  .sort((a,b)=>a.title.localeCompare(b.title,'fr'));
+ const box=modal('<h2>Joindre un schéma</h2><input type="search" placeholder="Rechercher un schéma" aria-label="Rechercher un schéma"><div class="ew-chat-plan-options"></div>');
+ const input=box.querySelector('input'),list=box.querySelector('.ew-chat-plan-options');
+ const refresh=()=>{
+  const keyword=input.value.trim().toLocaleLowerCase('fr');
+  const matches=plans.filter(plan=>plan.title.toLocaleLowerCase('fr').includes(keyword));
+  list.innerHTML=matches.slice(0,40).map(({doc,title})=>`<button type="button" class="secondary" data-document="${esc(doc.id)}">${esc(title)}</button>`).join('')
+   +(matches.length>40?'<p>Précise la recherche pour afficher les autres résultats.</p>':'')
+   ||'<p>Aucun schéma publié trouvé.</p>';
+ };
+ list.onclick=event=>{const id=event.target.closest('[data-document]')?.dataset.document;if(id){onChoose(id);box.remove()}};
+ input.oninput=refresh;refresh();input.focus();
+}
+function renderDirectMessages(){
+ const view=$('#view'),actor=currentUser.id;
+ const active=()=>view.isConnected&&currentUser?.id===actor&&tab==='messages';
+ let inbox=[],peer=null,directory=false,lastInbox='',threadBusy=false;
+ const date=value=>value?new Date(value).toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+ view.innerHTML=`<div class="ew-screen-title"><h1>Messages</h1></div>
+ <div class="ew-chat"><section class="ew-chat-inbox" aria-label="Conversations">
+ <button type="button" class="ew-chat-new">Nouveau message</button>
+ <input class="ew-chat-search" type="search" placeholder="Rechercher un contact" aria-label="Rechercher un contact" hidden>
+ <div class="ew-chat-list">Chargement…</div></section><section class="ew-chat-thread" aria-label="Conversation" hidden></section>
+ <p class="ew-chat-status" role="status"></p></div>`;
+ const grid=view.querySelector('.ew-chat'),list=grid.querySelector('.ew-chat-list'),thread=grid.querySelector('.ew-chat-thread');
+ const search=grid.querySelector('.ew-chat-search'),newButton=grid.querySelector('.ew-chat-new'),status=grid.querySelector('.ew-chat-status');
+ function showInbox(){
+  const term=search.value.trim().toLocaleLowerCase('fr');
+  const contacts=inbox.filter(contact=>directory?contact.can_send&&contact.full_name.toLocaleLowerCase('fr').includes(term):contact.last_at);
+  const html=contacts.map(contact=>`<button type="button" class="ew-chat-contact" data-peer="${esc(contact.id)}" ${contact.id===peer?'aria-current="true"':''}>
+   <span><strong>${esc(contact.full_name)}</strong><small>${esc(directory?chatRoles[contact.role]:contact.preview)}</small></span>
+   ${!directory&&contact.unread?`<b aria-label="${contact.unread} non lus">${contact.unread}</b>`:''}</button>`).join('')
+   ||`<p>${directory?'Aucun contact disponible.':'Aucune conversation.'}</p>`;
+  if(html!==lastInbox){list.innerHTML=html;lastInbox=html}
+ }
+ async function refreshInbox(){
+  const rows=await chatRpc('inbox');
+  if(!active())return;
+  inbox=rows;showInbox();
+  const form=thread.querySelector('form'),contact=inbox.find(row=>row.id===peer);
+  if(form){
+   form.hidden=!contact?.can_send;
+   thread.querySelector('.ew-chat-restricted').hidden=!!contact?.can_send;
+  }
+ }
+ function closeThread(){
+  peer=null;thread.hidden=true;thread.replaceChildren();grid.classList.remove('has-thread');showInbox();
+  newButton.focus();
+ }
+ newButton.onclick=()=>{directory=!directory;newButton.textContent=directory?'Retour aux conversations':'Nouveau message';search.hidden=!directory;search.value='';showInbox();if(directory)search.focus()};
+ search.oninput=showInbox;
+ list.onclick=event=>{
+  const contact=inbox.find(row=>row.id===event.target.closest('[data-peer]')?.dataset.peer);
+  if(contact)openThread(contact);
+ };
+ function openThread(contact){
+  peer=contact.id;showInbox();
+  thread.hidden=false;grid.classList.add('has-thread');status.textContent='';
+  const key=actor+'/'+peer,draft=chatDrafts.get(key)||{body:'',photo:null,document_id:null,nonce:uuid()};
+  if(!chatDrafts.has(key))chatDrafts.set(key,draft);
+  thread.innerHTML=`<header><button type="button" class="secondary ew-chat-back">Retour</button><h2>${esc(contact.full_name)}</h2></header>
+   <div class="ew-chat-history" tabindex="0"><button class="secondary ew-chat-older" type="button" hidden>Messages précédents</button><div class="ew-chat-bubbles"></div></div>
+   <p class="ew-chat-restricted" ${contact.can_send?'hidden':''}>Les réglages actuels permettent de consulter cet échange.</p>
+   <form class="ew-chat-compose" ${contact.can_send?'':'hidden'}>
+    <textarea rows="2" maxlength="4000" placeholder="Écrire un message" aria-label="Écrire un message"></textarea>
+    <div class="ew-chat-attachments"></div>
+    <div class="toolbar"><button type="button" class="secondary ew-chat-photo">Photo</button><input type="file" accept="image/*" hidden>
+    <button type="button" class="secondary ew-chat-plan">Schéma</button><button type="submit">Envoyer</button></div>
+   </form>`;
+  const form=thread.querySelector('form'),input=form.querySelector('textarea'),file=form.querySelector('input');
+  const history=thread.querySelector('.ew-chat-history'),bubbles=thread.querySelector('.ew-chat-bubbles'),older=thread.querySelector('.ew-chat-older');
+  const attachmentArea=form.querySelector('.ew-chat-attachments');
+  let messages=[],previousMarkup='',hasOlder=false,loaded=false,loading=false,sending=false,photoBusy=false;
+  const stillOpen=()=>active()&&peer===contact.id&&form.isConnected;
+  input.value=draft.body;
+  const updateDraft=()=>{draft.nonce=uuid();status.textContent=''};
+  const showAttachments=()=>{
+   attachmentArea.innerHTML=(draft.photo?'<button type="button" class="secondary" data-remove="photo">Retirer la photo</button>':'')
+    +(draft.document_id?`<button type="button" class="secondary" data-remove="document_id">Retirer ${esc(documentById(draft.document_id)?.filename||'le schéma')}</button>`:'');
+  };
+  showAttachments();
+  input.oninput=()=>{draft.body=input.value;updateDraft()};
+  attachmentArea.onclick=event=>{const key=event.target.dataset.remove;if(key&&!sending){draft[key]=null;updateDraft();showAttachments()}};
+  form.querySelector('.ew-chat-plan').onclick=()=>chooseChatPlan(id=>{if(stillOpen()&&!sending){draft.document_id=id;updateDraft();showAttachments()}});
+  form.querySelector('.ew-chat-photo').onclick=()=>file.click();
+  file.onchange=async()=>{
+   if(!file.files[0]||photoBusy||sending)return;
+   photoBusy=true;form.querySelector('[type=submit]').disabled=true;
+   try{const photo=await chatPhoto(file.files[0]);if(stillOpen()){draft.photo=photo;updateDraft();showAttachments()}}
+   catch{if(stillOpen())status.textContent='Impossible de préparer cette photo.'}
+   finally{file.value='';photoBusy=false;if(!sending)form.querySelector('[type=submit]').disabled=false}
+  };
+  thread.querySelector('.ew-chat-back').onclick=closeThread;
+  function paintMessages(direction){
+   const sorted=[...messages].reverse();
+   const html=sorted.map(row=>{
+    const photo=typeof row.photo==='string'&&row.photo.startsWith('data:image/jpeg;base64,')?row.photo:null;
+    return `<article class="ew-chat-bubble ${row.sender_id===actor?'is-own':''}">
+     ${row.body?`<p>${esc(row.body)}</p>`:''}
+     ${photo?`<img src="${esc(photo)}" alt="Photo jointe au message">`:''}
+     ${row.document_id?`<a href="${roleContext?'#':esc(appLink('document',row.document_id))}" data-chat-document="${esc(row.document_id)}">${esc(documentById(row.document_id)?.filename||'Ouvrir le schéma')}</a>`:''}
+     <time datetime="${esc(row.created_at)}">${esc(date(row.created_at))}</time></article>`;
+   }).join('')||'<p>Aucun message dans cette conversation.</p>';
+   if(html===previousMarkup)return;
+   const atBottom=history.scrollHeight-history.scrollTop-history.clientHeight<80,oldHeight=history.scrollHeight;
+   bubbles.innerHTML=html;previousMarkup=html;
+   if(direction==='older')history.scrollTop+=history.scrollHeight-oldHeight;
+   else if(direction==='send'||atBottom)history.scrollTop=history.scrollHeight;
+  }
+  bubbles.onclick=event=>{
+   const link=event.target.closest('[data-chat-document]');
+   if(!link||(!roleContext&&(event.metaKey||event.ctrlKey||event.shiftKey)))return;
+   event.preventDefault();
+   const id=link.dataset.chatDocument;
+   if(documentById(id))openDocument(id);
+   else status.textContent='Ce schéma est indisponible. Rafraîchis l’application pour réessayer.';
+  };
+  async function loadMessages(direction){
+   if(loading||!stillOpen())return;
+   loading=true;
+   try{
+    const before=direction==='older'?messages.at(-1):null;
+    const rows=await chatRpc('thread',{peer:contact.id,...(before?{before_at:before.created_at,before_id:before.id}:{})});
+    if(!stillOpen())return;
+    if(!loaded||before)hasOlder=rows.length===25;
+    loaded=true;older.hidden=!hasOlder;
+    messages=[...new Map([...messages,...rows].map(row=>[row.id,row])).values()]
+     .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
+    paintMessages(direction);
+    const received=rows.find(row=>row.sender_id!==actor);
+    if(!before&&received&&!document.hidden&&inbox.find(row=>row.id===contact.id)?.unread){
+     await chatRpc('read',{peer:contact.id,through_at:received.created_at,through_id:received.id});
+     if(stillOpen())await refreshInbox();
+    }
+   }finally{loading=false}
+  }
+  older.onclick=()=>loadMessages('older').catch(err=>{if(stillOpen())status.textContent=err.message});
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   const body=draft.body.trim();
+   if(sending||photoBusy||(!body&&!draft.photo&&!draft.document_id))return;
+   sending=true;status.textContent='';
+   const controls=[...form.querySelectorAll('button,textarea')];controls.forEach(control=>control.disabled=true);
+   try{
+    const nonce=draft.nonce;
+    await chatRpc('send',{peer:contact.id,nonce,body,photo:draft.photo,document_id:draft.document_id});
+    if(draft.nonce===nonce)Object.assign(draft,{body:'',photo:null,document_id:null,nonce:uuid()});
+    if(stillOpen()){
+     input.value=draft.body;showAttachments();
+     await loadMessages('send');await refreshInbox();
+    }
+   }catch(err){if(stillOpen())status.textContent=err.message}
+   finally{sending=false;controls.forEach(control=>control.disabled=false)}
+  };
+  thread.refresh=()=>loadMessages('latest');
+  thread.refresh().catch(err=>{if(stillOpen())status.textContent=err.message});
+ }
+ async function poll(){
+  if(!active())return;
+  if(!document.hidden&&!threadBusy){
+   threadBusy=true;
+   try{await refreshInbox();if(peer)await thread.refresh?.();if(status.dataset.offline){status.textContent='';delete status.dataset.offline}}
+   catch{if(active()&&!status.textContent){status.textContent='Messages indisponibles. Vérifie la connexion.';status.dataset.offline='true'}}
+   finally{threadBusy=false}
+  }
+  if(active())setTimeout(poll,5000);
+ }
+ poll();
+}
+
 function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
- const nav=isSiteView()?[['home','cabinet','Mes chantiers'],['annotations','pen','Mes corrections'],['notifications','bell','Notifications'],['account','user','Compte']]:[['home','home',hasMySites()?'Mes chantiers':'Accueil'],['folders','folder','Dossiers'],...(profile.role==='terrain'?[]:[['documents','file','Documents']]),['annotations','pen','Annotations'],['account','user','Compte']];
+ const nav=isSiteView()?[['home','cabinet','Mes chantiers'],['annotations','pen','Mes corrections'],['notifications','bell','Notifications'],['messages','message','Messages'],['account','user','Compte']]:[['home','home',hasMySites()?'Mes chantiers':'Accueil'],['folders','folder','Dossiers'],...(profile.role==='terrain'?[]:[['documents','file','Documents']]),['annotations','pen','Annotations'],['messages','message','Messages'],['account','user','Compte']];
  const extra=isSiteView()?[]:[['reports','message','Signalements'],['notifications','bell','Notifications'],['backup','database','Sauvegardes'],...(canManageAccounts()?[['accounts','users','Utilisateurs']]:[])];
  if(isSiteView()&&!nav.some(item=>item[0]===tab)&&tab!=='offline')tab='home';
  const tabs=[...nav,...extra],selected=tabs.find(x=>x[0]===tab)||nav[0],notifCount=data.notifications.filter(n=>n.recipient_id===currentUser.id&&!n.is_read&&!notificationTreated(n)).length;
- main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button type="button" class="ew-icon-button" id="ew-refresh" aria-label="Rafraîchir" title="Rafraîchir">${ewIcon("refresh",22)}</button><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav${profile.role==='terrain'?' ew-site-nav':''}" aria-label="Navigation principale">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
+ main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button type="button" class="ew-icon-button" id="ew-refresh" aria-label="Rafraîchir" title="Rafraîchir">${ewIcon("refresh",22)}</button><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav${profile.role==='terrain'?' ew-site-nav':''}" aria-label="Navigation principale" style="--ew-nav-items:${nav.length}">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
  $$('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
  $('#ew-refresh').onclick=event=>refreshWorkspace(event.currentTarget);
  $('#ew-search-open').onclick=openSearch;$('#ew-scan').onclick=openScanner;
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
- const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
+ const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,messages:renderDirectMessages,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
-const roleWritableTables=new Set(['clients','end_clients','affairs','cabinets','documents','annotations','correction_requests','reports','notifications','affair_messages','affair_followers','my_active_affairs']);
+const roleWritableTables=new Set(['clients','end_clients','affairs','cabinets','documents','annotations','correction_requests','reports','notifications','direct_messages','affair_messages','affair_followers','my_active_affairs']);
 function profileViewRows(person,workspace,people){
  const visibleToUser=row=>row.user_id===person.id;
  const fakeReferent=people.referent;
@@ -411,6 +660,7 @@ function profileViewRows(person,workspace,people){
   correction_requests:workspace.correction_requests.filter(n=>documentIds.has(n.document_id)&&(n.author_id===person.id||n.referent_id===person.id)),
   my_active_affairs:workspace.my_active_affairs.filter(visibleToUser),
   affair_followers:workspace.affair_followers.filter(visibleToUser),
+  direct_messages:workspace.direct_messages.filter(row=>[row.sender_id,row.recipient_id].includes(person.id)),
   affair_messages:workspace.affair_messages.filter(n=>affairIds.has(n.affair_id)&&[n.participant_id,n.referent_id].includes(person.id))
  };
 }
@@ -433,10 +683,11 @@ function openProfileSwitcher(){
  const workspace=structuredClone(data),files=new Map();
  const realDocuments=new Map(data.documents.map(d=>[d.id,d]));
  const symbols=q('electrical_symbols').catch(()=>[]);
+ const chatSettings=chatRpc('settings').catch(()=>chatDefaultRoles);
  const people=Object.fromEntries(Object.entries(roleNames).map(([role,name])=>[role,{
   id:uuid(),full_name:name+' (essai)',role,active:true,permissions:accountDefaults[role],allowed_affair_ids:null
  }]));
- Object.assign(workspace,{notifications:[],reports:[],correction_requests:[],my_active_affairs:[],affair_followers:[],affair_messages:[]});
+ Object.assign(workspace,{notifications:[],reports:[],correction_requests:[],my_active_affairs:[],affair_followers:[],affair_messages:[],direct_messages:[]});
  let nonce,snapshot;
  const authorized=()=>dialog.open&&currentUser?.id===adminId&&canManageAccounts();
  function showProfile(){
@@ -467,9 +718,9 @@ function openProfileSwitcher(){
   if(!authorized()||e.origin!==location.origin||e.source!==frame.contentWindow||e.data?.nonce!==nonce)return;
   if(e.data.type==='ew-view-ready'){
    const ticket=nonce;
-   const electrical_symbols=await symbols;
+   const [electrical_symbols,roles]=await Promise.all([symbols,chatSettings]);
    if(authorized()&&nonce===ticket)frame.contentWindow.postMessage({type:'ew-view-data',nonce,...snapshot,
-    rows:{...snapshot.rows,electrical_symbols}},location.origin);
+    rows:{...snapshot.rows,electrical_symbols,chatSettings:roles}},location.origin);
   }
   if(e.data.type==='ew-view-activity')handleActivity();
   if(e.data.type==='ew-view-changes'&&roleWritableTables.has(e.data.table)){
@@ -529,6 +780,7 @@ function createRoleClient(){
   if(recipient)changes('notifications',[newRow({recipient_id:recipient,kind,body,url,is_read:false})]);
  };
  function rpc(name,args){
+  if(name==='direct_chat')return fakeChat(args.p_action,args.p_args,changes);
   const document=documentById(args.p_document||args.p_document_id||args.p_id);
   if(name==='offline_snapshot'&&document&&!document.catalogueOnly){
    const current=orderedDocuments(data.documents.filter(row=>row.cabinet_id===document.cabinet_id&&row.status==='published'))[0]||document;
@@ -1332,8 +1584,9 @@ function renderAnnotations(filter='open'){
  });
  $$('[data-annotation]',view).forEach(button=>button.onclick=()=>openAnnotationDetails(button.dataset.annotation,()=>renderAnnotations(filter)));
 }
-function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${!isSiteView()?`<button data-go="reports">${ewIcon('message',21)} Signalements ${ewIcon('chevron',19)}</button>`:''}${!isSiteView()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
+function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button><button id="manageChat">${ewIcon('message',21)} Réglages des messages ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${!isSiteView()?`<button data-go="reports">${ewIcon('message',21)} Signalements ${ewIcon('chevron',19)}</button>`:''}${!isSiteView()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
  if(roleContext){$('#logoutApp')?.remove();$('#accountPersonalDevice')?.closest('section')?.remove();$('#pushSettings')?.remove()}
+ if($('#manageChat'))$('#manageChat').onclick=()=>openChatSettings().catch(error);
  if($('#manageSymbols'))$('#manageSymbols').onclick=()=>manageSymbolLibrary().catch(error);
  if($('#accountPersonalDevice'))$('#accountPersonalDevice').onchange=async e=>{try{await storeDeviceMode(e.target.checked);renderAccount()}catch(err){e.target.checked=personalDevice;error(err)}};
  $$('[data-go]').forEach(b=>b.onclick=()=>{tab=b.dataset.go;render()});if($('#logoutApp'))$('#logoutApp').onclick=async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}}
