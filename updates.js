@@ -17,7 +17,7 @@
   const root = new URL('./', location.href);
   const workSelector = '.ew-editor-backdrop, .ew-symbol-manager, .ew-profile-dialog[open], form[data-ew-update-dirty="true"]';
   const hasWork = () => !!document.querySelector(workSelector);
-  let available, screen, action, message, checking = false, applying = false;
+  let available, screen, action, message, editorNotice, noticeTimer, checking = false, applying = false;
   let presentationFrame = 0;
 
   document.addEventListener('input', trackForm, true);
@@ -37,8 +37,10 @@
     } finally { clearTimeout(timeout); }
   }
 
-  function buildScreen() {
+  function installStyles() {
+    if (document.getElementById('ew-update-styles')) return;
     const style = document.createElement('style');
+    style.id = 'ew-update-styles';
     style.textContent = `
       .ew-update-screen:not([open]){display:none}
       .ew-update-screen{position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;height:100%;max-width:none;max-height:none;overflow:auto;border:0;background:#132941;color:#fff;padding:max(24px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));font:16px/1.5 system-ui,sans-serif}
@@ -52,8 +54,15 @@
       body .ew-update-panel button.ew-update-action{width:100%;min-height:52px;padding:12px 16px;background:#f4bc6d!important;color:#132941!important;border:1px solid #e8aa58!important;font-size:16px;font-weight:750}
       body .ew-update-panel button:disabled{opacity:.68}
       .ew-update-message:not(:empty){margin:12px 0 0}
+      .ew-editor-update-notice[hidden]{display:none}
+      .ew-editor-update-notice{position:absolute;z-index:3;top:8px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;padding:7px 10px;margin:0;border:1px solid #e8c67d;border-radius:8px;background:#fff3cd;color:#493611;box-shadow:0 2px 6px #0001;text-align:center;pointer-events:none;font:13px/1.3 system-ui,sans-serif}
+
     `;
     document.head.append(style);
+  }
+
+  function buildScreen() {
+    installStyles();
     screen = document.createElement('dialog');
     screen.className = 'ew-update-screen';
     screen.setAttribute('aria-labelledby', 'ew-update-title');
@@ -73,8 +82,30 @@
     screen.addEventListener('cancel', event => event.preventDefault());
   }
 
+  function remindEditor() {
+    const viewport = document.querySelector('.ew-editor-backdrop:has(.ew-editor-toolbar) .ew-editor-viewport');
+    if (!available || !navigator.onLine || !viewport) {
+      clearTimeout(noticeTimer);
+      editorNotice?.remove();
+      editorNotice = null;
+      return;
+    }
+    if (document.hidden || editorNotice?.parentElement === viewport) return;
+    clearTimeout(noticeTimer);
+    editorNotice?.remove();
+    installStyles();
+    editorNotice = document.createElement('p');
+    editorNotice.className = 'ew-editor-update-notice';
+    editorNotice.setAttribute('role', 'status');
+    viewport.append(editorNotice);
+    editorNotice.textContent = 'Mise à jour prête. Pense à enregistrer avant de fermer le schéma.';
+    const currentNotice = editorNotice;
+    noticeTimer = setTimeout(() => { currentNotice.hidden = true; }, 12000);
+  }
+
   function present() {
     presentationFrame = 0;
+    remindEditor();
     if (!available || !navigator.onLine || document.hidden || hasWork()) {
       if (screen?.open) screen.close();
       return;
@@ -84,7 +115,7 @@
   }
 
   function schedulePresentation() {
-    if ((!available && !screen?.open) || presentationFrame) return;
+    if ((!available && !screen?.open && !editorNotice) || presentationFrame) return;
     presentationFrame = requestAnimationFrame(present);
   }
 
