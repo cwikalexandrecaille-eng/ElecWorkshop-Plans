@@ -656,6 +656,30 @@ if(refreshAnnotations)window.addEventListener('ew-offline-change',async()=>{
   setStatus(state.message);
  }catch(err){setStatus(err.message,true)}
 },{signal:backdrop._resizeCtl.signal});
+function keyboardNavigation(event){
+ if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!pdf||loading)return;
+ if(!textForm.hidden||!pagePicker.hidden||!library.hidden)return;
+ const target=event.target;
+ if(target instanceof HTMLElement&&(target.isContentEditable||target.closest('input,textarea,select,[role="slider"],[role="textbox"]')))return;
+ // A form or dialog opened over the drawing takes priority over page navigation.
+ if(document.querySelector('dialog[open]')||
+  [...document.querySelectorAll('.ew-editor-backdrop,.modal-bg,.ew-symbol-manager')].at(-1)!==backdrop)return;
+ const base=queuedNavigation?.number||navigationTarget||page;
+ let targetPage;
+ switch(event.key){
+  case 'ArrowLeft':case 'PageUp':targetPage=base-1;break;
+  case 'ArrowRight':case 'PageDown':targetPage=base+1;break;
+  case 'Home':targetPage=1;break;
+  case 'End':targetPage=pdf.numPages;break;
+  default:return;
+ }
+ event.preventDefault();
+ if(targetPage<1||targetPage>pdf.numPages||targetPage===base)return;
+ goToPage(targetPage).catch(error=>setStatus(error.message,true));
+}
+prev.setAttribute('aria-keyshortcuts','ArrowLeft PageUp');
+next.setAttribute('aria-keyshortcuts','ArrowRight PageDown');
+document.addEventListener('keydown',keyboardNavigation,{signal:backdrop._resizeCtl.signal});
 prev.onclick=()=>goToPage((queuedNavigation?.number||navigationTarget||page)-1);next.onclick=()=>goToPage((queuedNavigation?.number||navigationTarget||page)+1);
 pageLabel.onclick=()=>{pagePicker.hidden=!pagePicker.hidden;displayPageLabel(currentFolio);if(!pagePicker.hidden)folioInput.focus()};
 pagePicker.onsubmit=async e=>{e.preventDefault();try{const number=folioMode.value==='folio'?(setStatus('Recherche du folio…'),await findFolio(folioInput.value)):Number(folioInput.value);await goToPage(number,{recordHistory:true})}catch(error){setStatus(error.message,true)}};folioCancel.onclick=()=>{pagePicker.hidden=true};
