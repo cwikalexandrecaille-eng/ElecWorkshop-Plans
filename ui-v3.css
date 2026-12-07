@@ -438,3 +438,7 @@ body .modal button{font-size:13px!important}
  #app .ew-chat-thread {padding:10px}
  #app .ew-chat-history {height:clamp(155px,40dvh,520px)}
 }
+
+[data-offline-document][hidden] {display:none!important}
+.ew-offline-status {margin-inline:4px;vertical-align:middle}
+.ew-search-result-text .ew-offline-status {justify-self:start;margin:0}

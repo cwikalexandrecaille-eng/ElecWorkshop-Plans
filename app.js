@@ -985,7 +985,7 @@ function renderSiteCabinet(){
  tab='home';render();
  const c=cabinetById(selectedCabinet);if(!c)return;
  const a=affairById(c.affair_id),v=$('#view'),docs=orderedDocuments((c.catalogueOnly?catalogue.documents:data.documents).filter(d=>d.cabinet_id===c.id));
- v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card" data-open-cabinet="${esc(c.id)}"><h2>Schémas</h2>${a?affairActions(a):''}${c.public_token?'<button type="button" class="secondary" id="siteQr">Voir le QR code</button>':''}${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${!d.catalogueOnly&&hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button><button class="secondary" data-site-annotation="${esc(d.id)}">Commentaire de folio</button>`:''}${!d.catalogueOnly&&personalDevice?`<button class="secondary" data-site-offline="${esc(d.id)}">Disponible hors connexion</button>`:''}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
+ v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card" data-open-cabinet="${esc(c.id)}"><h2>Schémas</h2>${a?affairActions(a):''}${c.public_token?'<button type="button" class="secondary" id="siteQr">Voir le QR code</button>':''}${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${!d.catalogueOnly&&hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button><button class="secondary" data-site-annotation="${esc(d.id)}">Commentaire de folio</button>`:''}${offlineIndicator(d,!d.catalogueOnly)}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
  $('#siteBack',v).onclick=()=>a?openAffair(a.id):render();
  $('#siteQr',v)?.addEventListener('click',()=>{
   const dialog=modal(`<h2>QR code · ${esc(c.name)}</h2><div class="qrwrap"></div><label>Lien du QR code <input readonly></label>`);
@@ -994,7 +994,7 @@ function renderSiteCabinet(){
   input.value=url;input.onclick=()=>input.select();
  });
  bindAffairActions(v);
- $$('[data-site-offline]',v).forEach(b=>b.onclick=()=>downloadOffline(b,data.documents.find(d=>d.id===b.dataset.siteOffline)));
+ refreshOfflineIndicators(v);
  $$('[data-site-annotation]',v).forEach(b=>b.onclick=()=>openAnnotation(data.documents.find(d=>d.id===b.dataset.siteAnnotation)));
  $$('[data-site-view]',v).forEach(b=>b.onclick=()=>openCorrections(b.dataset.siteView,1));
  $$('[data-site-edit]',v).forEach(b=>b.onclick=async()=>{
@@ -1244,7 +1244,7 @@ function openSearch(){
   }),
   ...orderedDocuments([...data.documents.filter(canAccessDocument),...catalogue.documents]).map(d=>{
    const c=cabinetById(d.cabinet_id);
-   return {type:'Plan',icon:'file',label:d.filename,context:[c?.name,affairContext(affairById(c?.affair_id)),'Rév. '+d.revision].filter(Boolean).join(' · '),
+   return {type:'Plan',icon:'file',document:d,label:d.filename,context:[c?.name,affairContext(affairById(c?.affair_id)),'Rév. '+d.revision].filter(Boolean).join(' · '),
     subtitle:[c?.name,d.revision?'Rév. '+d.revision:''].filter(Boolean).join(' · '),open:()=>isSiteView()?openCorrections(d.id,1):openDocument(d.id)};
   }),
  ].map(entry=>({...entry,key:normalize(entry.label),haystack:normalize(entry.label+' '+entry.context)}));
@@ -1256,10 +1256,11 @@ function openSearch(){
  }
  function draw(){
   list.hidden=!hits.length;
-  list.innerHTML=hits.slice(0,limit).map(({type,icon,label,subtitle},i)=>`<button type="button" class="ew-search-result" data-search-result="${i}">${ewIcon(icon,19)}
-   <span class="ew-search-result-text"><strong>${esc(label)}</strong>${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>
+  list.innerHTML=hits.slice(0,limit).map(({type,icon,label,subtitle,document},i)=>`<button type="button" class="ew-search-result" data-search-result="${i}">${ewIcon(icon,19)}
+   <span class="ew-search-result-text"><strong>${esc(label)}</strong>${subtitle?`<small>${esc(subtitle)}</small>`:''}${document?offlineIndicator(document):''}</span>
    <span class="ew-search-result-type">${type}</span>
   </button>`).join('')+(hits.length>limit?`<button type="button" class="ew-search-more">Afficher plus (${hits.length-limit})</button>`:'');
+  refreshOfflineIndicators(list);
  }
  function search(){
   const query=normalize(input.value).trim(),terms=query.split(/\s+/).filter(Boolean);
@@ -1464,8 +1465,8 @@ function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogu
  };
  $('#seeAnnotations').onclick=()=>{tab='annotations';render()};$('#seeReports').onclick=()=>{tab='reports';render()};
  bindAffairActions(container);
- $('#cDocs').innerHTML=docs.map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',31)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">Rév. ${esc(String(d.revision||'').toUpperCase())} · ${fmt(d.created_at)}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${nameOfStatus(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}${isManager()?`<button class="secondary" data-trash="${d.id}">Supprimer</button>`:''}</div></div></div>`).join('')||'<p class="ew-empty">Aucun PDF pour le moment. Le QR code fonctionne déjà.</p>';
- $$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));bindPublishButtons(container);$$('[data-trash]').forEach(b=>b.onclick=()=>{const doc=docs.find(d=>d.id===b.dataset.trash);if(doc)changeTrash('document',doc.id,doc.filename,true,renderCabinet)})}
+ $('#cDocs').innerHTML=docs.map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',31)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">Rév. ${esc(String(d.revision||'').toUpperCase())} · ${fmt(d.created_at)}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${nameOfStatus(d.status)}</span>${offlineIndicator(d)}<div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}${isManager()?`<button class="secondary" data-trash="${d.id}">Supprimer</button>`:''}</div></div></div>`).join('')||'<p class="ew-empty">Aucun PDF pour le moment. Le QR code fonctionne déjà.</p>';
+ $$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));bindPublishButtons(container);refreshOfflineIndicators(container);$$('[data-trash]').forEach(b=>b.onclick=()=>{const doc=docs.find(d=>d.id===b.dataset.trash);if(doc)changeTrash('document',doc.id,doc.filename,true,renderCabinet)})}
 function assignReferent(affair){
  const choices=data.profiles.filter(p=>p.active&&p.role==='referent');
  if(!choices.length){alertBox('Aucun compte référent actif. Créez le compte du référent avant de l’affecter.',true);return}
@@ -1493,7 +1494,7 @@ function openAddCabinet(a){
   }catch(err){message.textContent=err.message;message.hidden=false}finally{saving=false;button.disabled=false}
  };
 }
-function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOCUMENTS</small><h1>Bibliothèque des schémas</h1><p>${data.documents.length} PDF enregistrés</p></div></div><div class="ew-doc-list">${orderedDocuments(data.documents).map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',28)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">${esc(cabinetName(d.cabinet_id))} · Rév. ${esc(String(d.revision||'').toUpperCase())}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${esc(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}</div></div></div>`).join('')||'<p class="ew-empty">Aucun document disponible.</p>'}</div>`;$$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));bindPublishButtons(v)}
+function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOCUMENTS</small><h1>Bibliothèque des schémas</h1><p>${data.documents.length} PDF enregistrés</p></div></div><div class="ew-doc-list">${orderedDocuments(data.documents).map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',28)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">${esc(cabinetName(d.cabinet_id))} · Rév. ${esc(String(d.revision||'').toUpperCase())}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${esc(d.status)}</span>${offlineIndicator(d)}<div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}</div></div></div>`).join('')||'<p class="ew-empty">Aucun document disponible.</p>'}</div>`;$$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));bindPublishButtons(v);refreshOfflineIndicators(v)}
 function isDrawing(annotation){return String(annotation?.content||'').startsWith('EW_DRAW_V1:')}
 async function openCorrections(id,page){const d=documentById(id);if(!d)return;rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{
  if(d.catalogueOnly){
@@ -1683,13 +1684,13 @@ async function docUrl(d){if(roleContext){
  if(!roleFileUrls.has(d.storage_path))roleFileUrls.set(d.storage_path,URL.createObjectURL(blob));
  return roleFileUrls.get(d.storage_path);
  }if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
-async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
+async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${offlineIndicator(d,true)}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
  const editButton=$('#editDrawing',m);
  if(editButton)editButton.onclick=async e=>{
   const button=e.currentTarget;button.disabled=true;
   try{await window.EW_OFFLINE.onlineEditor(d,()=>{if(navigator.onLine&&m.isConnected)drawNotes(d,m)})}catch(err){error(err)}finally{button.disabled=false}
  };bindPublishButtons(m);if($('#sendCorrections',m))$('#sendCorrections',m).onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{alertBox(await submitCorrectionRequest(d))}catch(err){error(err)}finally{button.disabled=false}};if($('#newAnnotation',m))$('#newAnnotation',m).onclick=()=>openAnnotation(d,m);if($('#newReport',m))$('#newReport',m).onclick=()=>openReport(d,m);if(!reviewOnly){$('#exportNotes',m).onclick=e=>exportAnnotated(e.currentTarget,d);drawNotes(d,m)}
- if($('#downloadOffline',m))$('#downloadOffline',m).onclick=e=>downloadOffline(e.currentTarget,d);
+ refreshOfflineIndicators(m);
  if($('#trashOpenDocument',m))$('#trashOpenDocument',m).onclick=()=>changeTrash('document',d.id,d.filename,true,()=>m.remove());
  }catch(e){error(e)}}
 async function drawNotes(d,m,filter='open'){
@@ -1717,12 +1718,56 @@ async function drawNotes(d,m,filter='open'){
   draw();
  }catch(e){error(e)}
 }
-async function downloadOffline(button,d){
+const offlineChecks=new WeakMap(),offlineDownloads=new Map();
+function offlineIndicator(d,withDownload=false){
+ if(!personalDevice||!canAccessDocument(d))return '';
+ const id=esc(d.id);
+ return `<span class="ew-status is-live ew-offline-status" data-offline-document="${id}" hidden>✓ Disponible hors connexion</span>
+ ${withDownload?`<button type="button" class="secondary" data-offline-document="${id}" data-offline-download hidden>Télécharger hors connexion</button>`:''}`;
+}
+async function refreshOfflineIndicators(scope=document){
+ const elements=$$('[data-offline-document]',scope);
+ if(!elements.length)return;
+ const owner=currentUser?.id,check={};
+ const docs=[...new Set(elements.map(el=>el.dataset.offlineDocument))].map(documentById).filter(Boolean);
+ elements.forEach(el=>offlineChecks.set(el,check));
+ let saved=new Set();
+ try{if(personalDevice)saved=await window.EW_OFFLINE.downloaded(docs)}
+ catch(err){console.error('Vérification des téléchargements indisponible',err)}
+ for(const element of elements){
+  if(!element.isConnected||offlineChecks.get(element)!==check)continue;
+  const id=element.dataset.offlineDocument,d=documentById(id);
+  const visible=personalDevice&&currentUser?.id===owner&&d&&canAccessDocument(d);
+  if(!element.hasAttribute('data-offline-download')){
+   element.hidden=!visible||!saved.has(id);
+   continue;
+  }
+  const task=offlineDownloads.get(owner+'/'+id);
+  element.hidden=!visible||(saved.has(id)&&!task);
+  element.disabled=!!task;
+  element.textContent=task?.message||'Télécharger hors connexion';
+  element.onclick=()=>downloadOffline(d);
+ }
+}
+async function downloadOffline(d){
  if(!d)return;
- button.disabled=true;
- try{await window.EW_OFFLINE.prepare(d,message=>{button.textContent=message});button.textContent='Disponible hors connexion ✓'}
- catch(err){button.textContent='Disponible hors connexion';error(err)}
- finally{button.disabled=false}
+ const owner=currentUser?.id,key=owner+'/'+d.id;
+ if(offlineDownloads.has(key))return;
+ const task={message:'Préparation du mode hors connexion…'};
+ offlineDownloads.set(key,task);
+ const progress=message=>{
+  task.message=message;
+  $$('[data-offline-download]').filter(button=>button.dataset.offlineDocument===d.id&&currentUser?.id===owner).forEach(button=>{
+   button.disabled=true;button.textContent=message;
+  });
+ };
+ progress(task.message);
+ try{await window.EW_OFFLINE.prepare(d,progress)}
+ catch(err){error(err)}
+ finally{
+  offlineDownloads.delete(key);
+  refreshOfflineIndicators();
+ }
 }
 function openAnnotation(d,parent,page=1,maxPage){
  if(!d||!hasPermission('annotate')||!canAccessDocument(d))return;
@@ -2227,6 +2272,7 @@ async function offlineStart(expectedUser){
  await window.EW_OFFLINE.render(app);return true;
 }
 function updateOfflineScreen(){
+ refreshOfflineIndicators();
  const view=$('#view')||app;
  if(view.querySelector('[data-offline-list]'))window.EW_OFFLINE.render(view).catch(error);
 }

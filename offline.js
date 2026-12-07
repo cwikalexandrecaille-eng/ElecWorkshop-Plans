@@ -194,19 +194,46 @@
     }
     throw Error("Le téléchargement de l’application a échoué. Vérifie ta connexion et réessaie.");
   }
+  function matchesDownload(record, document, owner) {
+    return record?.owner === owner && record.blob?.size > 0 &&
+      record.document?.id === document.id &&
+      record.document.revision === document.revision &&
+      record.document.storage_path === document.storage_path;
+  }
+  async function downloaded(documents) {
+    const owner = user()?.id;
+    const ids = new Set();
+    if (!allowed() || !documents.length) return ids;
+    const db = await database();
+    const table = db.transaction("documents").objectStore("documents");
+    await Promise.all(documents.map(document => new Promise((resolve, reject) => {
+      const request = table.get(owner + ":" + document.id);
+      request.onsuccess = () => {
+        if (matchesDownload(request.result, document, owner)) ids.add(document.id);
+        resolve();
+      };
+      request.onerror = () => reject(request.error);
+    })));
+    return allowed() && user()?.id === owner ? ids : new Set();
+  }
   async function prepare(document, progress = () => {}) {
     if (!allowed())
       throw Error(
         "Choisis un appareil personnel pour télécharger tes schémas.",
       );
-    progress("Préparation du mode hors connexion…");
-    await offlineShell();
-    const snapshot = await rpc("offline_snapshot", { p_document: document.id });
-    const existing = await read("documents", key(document.id));
+    const owner = user().id;
+    const documentKey = key(document.id);
+    const existing = await read("documents", documentKey);
+    if (matchesDownload(existing, document, owner)) return existing;
     if (existing?.pending.length)
       throw Error(
         "Synchronise les corrections en attente avant de télécharger à nouveau ce schéma.",
       );
+    progress("Préparation du mode hors connexion…");
+    await offlineShell();
+    const snapshot = await rpc("offline_snapshot", { p_document: document.id });
+    const latest = await read("documents", documentKey);
+    if (matchesDownload(latest, snapshot.document, owner)) return latest;
     progress("Téléchargement du PDF…");
     const response = await fetch(await options.docUrl(snapshot.document), {
       signal: AbortSignal.timeout(60000),
@@ -216,14 +243,17 @@
     if (!blob.size) throw Error("Le PDF téléchargé est vide.");
     progress("Enregistrement sur cet appareil…");
     const catalog = await fetchCatalog();
-    const record = await change("documents", key(document.id), (current) => {
+    const record = await change("documents", documentKey, (current) => {
+      if (!allowed() || user()?.id !== owner)
+        throw Error("Reconnecte-toi pour télécharger ce schéma.");
+      if (matchesDownload(current, snapshot.document, owner)) return current;
       if (current?.pending.length)
         throw Error(
           "Des corrections viennent d’être enregistrées. Synchronise-les avant de remplacer le téléchargement.",
         );
       return {
-        key: key(document.id),
-        owner: user().id,
+        key: documentKey,
+        owner,
         document: snapshot.document,
         blob,
         rows: snapshot.rows,
@@ -754,7 +784,7 @@
     if (!records.length) {
       const empty = document.createElement("p");
       empty.textContent =
-        "Ouvre un schéma avec Internet, puis touche « Disponible hors connexion ».";
+        "Ouvre un schéma avec Internet, puis touche « Télécharger hors connexion ».";
       list.append(empty);
     }
     for (const record of records) {
@@ -843,6 +873,7 @@
     resume,
     logout,
     prepare,
+    downloaded,
     open,
     onlineEditor,
     clearPageAnnotations,
