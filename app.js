@@ -6,7 +6,7 @@ const roleNames={cableur:'Atelier',terrain:'Chantier',referent:'Référent'};
 const viewNonce=new URLSearchParams(location.search).get('ew-view');
 const roleContext=window.parent!==window&&/^[a-f0-9-]{36}$/i.test(viewNonce||'');
 let profileDialog=null;
-const sb=roleContext?createRoleReader():configured&&window.supabase?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey):null;
+const sb=roleContext?createRoleClient():configured&&window.supabase?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey):null;
 if(roleContext)document.documentElement.classList.add('ew-role-context');
 let currentUser=null, profile=null, tab='home', data={clients:[],end_clients:[],affairs:[],cabinets:[],documents:[],profiles:[],notifications:[],reports:[],annotations:[],correction_requests:[]}, selectedCabinet=null, recycleBin=[], lastTouch=Date.now(), activityWasSet=false;
 const $=(s,scope=document)=>scope.querySelector(s), $$=(s,scope=document)=>[...scope.querySelectorAll(s)];
@@ -125,7 +125,7 @@ let activeSitesOwner=null,activeSites=new Map(),activeSitesUnavailable=false;
 const pendingSiteAdds=new Map();
 async function loadMySites(){
  const owner=currentUser?.id;
- if(!owner||!hasMySites()||roleContext)return;
+ if(!owner||!hasMySites())return;
  if(activeSitesOwner!==owner){activeSitesOwner=owner;activeSites=new Map();activeSitesUnavailable=false}
  try{
   await Promise.all([...pendingSiteAdds].filter(([key])=>key.startsWith(owner+':')).map(([,write])=>write));
@@ -141,7 +141,7 @@ async function loadMySites(){
 }
 function rememberAffair(id){
  const owner=currentUser?.id;
- if(roleContext||!owner||!hasMySites()||!affairById(id)||!navigator.onLine)return;
+ if(!owner||!hasMySites()||!affairById(id)||!navigator.onLine)return;
  if(activeSitesOwner!==owner){activeSitesOwner=owner;activeSites=new Map();activeSitesUnavailable=false}
  if(activeSites.has(id))return;
  const mark=new Date().toISOString();
@@ -160,7 +160,7 @@ function rememberAffair(id){
 }
 async function removeMySite(id,button){
  const owner=currentUser?.id;
- if(!owner||!hasMySites()||roleContext)return;
+ if(!owner||!hasMySites())return;
  button.disabled=true;
  try{
   await pendingSiteAdds.get(owner+':'+id);
@@ -349,7 +349,7 @@ async function loadAll(){let tables=['clients','end_clients','affairs','cabinets
  const documents=new Set(data.documents.map(d=>d.id));
  data.annotations=data.annotations.filter(n=>documents.has(n.document_id));
  data.reports=data.reports.filter(r=>cabinets.has(r.cabinet_id)&&(!r.document_id||documents.has(r.document_id)));
- await loadPublishedCatalogue();
+ if(!roleContext)await loadPublishedCatalogue();
 }
 async function refresh(){await loadAll();render()}
 async function refreshWorkspace(button){
@@ -362,10 +362,8 @@ async function refreshWorkspace(button){
  button.disabled=true;
  button.setAttribute('aria-busy','true');
  try{
-  if(!roleContext){
-   window.EW_UPDATES?.check();
-   await Promise.all([loadAll(),loadMySites()]);
-  }
+  if(!roleContext)window.EW_UPDATES?.check();
+  await Promise.all([loadAll(),loadMySites()]);
   if(currentUser?.id!==owner||!button.isConnected||view.firstElementChild!==originalView)return;
   if(cabinetId&&cabinetById(cabinetId))renderCabinet();
   else if(affairId&&affairById(affairId))renderSiteHome(affairId);
@@ -390,23 +388,30 @@ function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
  const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
-function profileViewRows(person){
+const roleWritableTables=new Set(['clients','end_clients','affairs','cabinets','documents','annotations','correction_requests','reports','notifications','affair_messages','affair_followers','my_active_affairs']);
+function profileViewRows(person,workspace,people){
+ const visibleToUser=row=>row.user_id===person.id;
+ const fakeReferent=people.referent;
  const scoped=isLimited(person);
- const affairs=data.affairs.filter(a=>!scoped||person.allowed_affair_ids.includes(a.id));
+ const affairs=workspace.affairs.filter(a=>!scoped||person.allowed_affair_ids.includes(a.id));
  const affairIds=new Set(affairs.map(a=>a.id));
- const cabinets=data.cabinets.filter(c=>affairIds.has(c.affair_id));
+ const cabinets=workspace.cabinets.filter(c=>affairIds.has(c.affair_id));
  const cabinetIds=new Set(cabinets.map(c=>c.id));
- const documents=data.documents.filter(d=>cabinetIds.has(d.cabinet_id)&&
+ const documents=workspace.documents.filter(d=>cabinetIds.has(d.cabinet_id)&&
   (['published','archived'].includes(d.status)||hasPermission('upload',person)||canPublish(person)));
  const documentIds=new Set(documents.map(d=>d.id));
  return {
-  affairs,cabinets,documents,
-  clients:data.clients.filter(c=>affairs.some(a=>a.client_id===c.id)),
-  end_clients:data.end_clients.filter(c=>affairs.some(a=>a.end_client_id===c.id)),
-  profiles:[person],
-  notifications:[],
-  annotations:data.annotations.filter(n=>documentIds.has(n.document_id)&&n.visibility==='shared'),
-  reports:[],correction_requests:[],
+  affairs:affairs.map(a=>({...a,referent_id:a.referent_id?fakeReferent.id:null})),cabinets,documents,
+  clients:workspace.clients.filter(c=>!scoped||affairs.some(a=>a.client_id===c.id)),
+  end_clients:workspace.end_clients.filter(c=>!scoped||affairs.some(a=>a.end_client_id===c.id)),
+  profiles:Object.values(people),
+  notifications:workspace.notifications.filter(n=>n.recipient_id===person.id),
+  annotations:workspace.annotations.filter(n=>documentIds.has(n.document_id)&&(n.visibility==='shared'||n.author_id===person.id)),
+  reports:workspace.reports.filter(n=>cabinetIds.has(n.cabinet_id)),
+  correction_requests:workspace.correction_requests.filter(n=>documentIds.has(n.document_id)&&(n.author_id===person.id||n.referent_id===person.id)),
+  my_active_affairs:workspace.my_active_affairs.filter(visibleToUser),
+  affair_followers:workspace.affair_followers.filter(visibleToUser),
+  affair_messages:workspace.affair_messages.filter(n=>affairIds.has(n.affair_id)&&[n.participant_id,n.referent_id].includes(person.id))
  };
 }
 function openProfileSwitcher(){
@@ -420,29 +425,35 @@ function openProfileSwitcher(){
   <select id="ew-real-role">${Object.entries(roleNames).map(([role,label])=>`<option value="${role}">${label}</option>`).join('')}</select>
   <button type="button" class="secondary">Retour Admin</button>
  </div>
- <div class="ew-role-options"><span>Profil fictif · Lecture seule</span>
- <label hidden>Chantier <select id="ew-view-affair"></select></label></div>
+ <div class="ew-role-options"><span>Profil fictif · Essais isolés</span>
+ <label hidden>Accès <select id="ew-view-affair"></select></label></div>
  <iframe title="Vue du profil sélectionné"></iframe>`;
  const frame=dialog.querySelector('iframe'),role=dialog.querySelector('#ew-real-role');
  const affair=dialog.querySelector('#ew-view-affair');
+ const workspace=structuredClone(data),files=new Map();
+ const realDocuments=new Map(data.documents.map(d=>[d.id,d]));
+ const symbols=q('electrical_symbols').catch(()=>[]);
+ const people=Object.fromEntries(Object.entries(roleNames).map(([role,name])=>[role,{
+  id:uuid(),full_name:name+' (essai)',role,active:true,permissions:accountDefaults[role],allowed_affair_ids:null
+ }]));
+ Object.assign(workspace,{notifications:[],reports:[],correction_requests:[],my_active_affairs:[],affair_followers:[],affair_messages:[]});
  let nonce,snapshot;
  const authorized=()=>dialog.open&&currentUser?.id===adminId&&canManageAccounts();
  function showProfile(){
-  const person={
-   id:uuid(),full_name:roleNames[role.value]+' (essai)',role:role.value,active:true,
-   permissions:accountDefaults[role.value],
-   allowed_affair_ids:role.value==='terrain'?(affair.value?[affair.value]:[]):null,
-  };
-  const rows=profileViewRows(person),allowed=new Set(rows.affairs.map(a=>a.id));
-  const published=data.documents.filter(d=>d.status==='published').flatMap(d=>{
-   const c=cabinetById(d.cabinet_id),a=affairById(c?.affair_id);
+  const person={...people[role.value],allowed_affair_ids:role.value==='terrain'&&affair.value?[affair.value]:null};
+  const rows=profileViewRows(person,workspace,people),allowed=new Set(rows.affairs.map(a=>a.id));
+  const cabinetsById=new Map(workspace.cabinets.map(c=>[c.id,c]));
+  const affairsById=new Map(workspace.affairs.map(a=>[a.id,a]));
+  const published=workspace.documents.filter(d=>d.status==='published').flatMap(d=>{
+   const c=cabinetsById.get(d.cabinet_id),a=affairsById.get(c?.affair_id);
    if(!a||allowed.has(a.id))return [];
-   return [{affair_id:a.id,affair_name:a.name,affair_year:a.year,client_name:clientOf(a),
-    end_client_name:data.end_clients.find(client=>client.id===a.end_client_id)?.name,
+   return [{affair_id:a.id,affair_name:a.name,affair_year:a.year,client_name:workspace.clients.find(client=>client.id===a.client_id)?.name,
+    end_client_name:workspace.end_clients.find(client=>client.id===a.end_client_id)?.name,
     cabinet_id:c.id,cabinet_name:c.name,public_token:c.public_token,document_id:d.id,
     filename:d.filename,revision:d.revision,storage_path:d.storage_path}];
   });
-  snapshot={person,rows,published};
+  const allowedPaths=new Set([...rows.documents,...published].map(d=>d.storage_path));
+  snapshot={person,rows,published,files:[...files].filter(([path])=>allowedPaths.has(path))};
   nonce=uuid();
   const url=new URL('./',location.href);
   url.searchParams.set('ew-view',nonce);
@@ -455,22 +466,32 @@ function openProfileSwitcher(){
  const relay=async e=>{
   if(!authorized()||e.origin!==location.origin||e.source!==frame.contentWindow||e.data?.nonce!==nonce)return;
   if(e.data.type==='ew-view-ready'){
-   frame.contentWindow.postMessage({type:'ew-view-data',nonce,...snapshot},location.origin);
+   const ticket=nonce;
+   const electrical_symbols=await symbols;
+   if(authorized()&&nonce===ticket)frame.contentWindow.postMessage({type:'ew-view-data',nonce,...snapshot,
+    rows:{...snapshot.rows,electrical_symbols}},location.origin);
   }
   if(e.data.type==='ew-view-activity')handleActivity();
+  if(e.data.type==='ew-view-changes'&&roleWritableTables.has(e.data.table)){
+   const {table,put,remove}=e.data,deleted=new Set(remove),next=new Map(workspace[table].filter(row=>!deleted.has(row.id)).map(row=>[row.id,row]));
+   for(const row of put)next.set(row.id,row);
+   workspace[table]=[...next.values()];
+  }
+  if(e.data.type==='ew-view-upload'&&typeof e.data.path==='string'&&e.data.blob instanceof Blob)files.set(e.data.path,e.data.blob);
   if(e.data.type==='ew-view-pdf'){
    const ticket=nonce,request=e.data.request;
-   const document=snapshot.rows.documents.find(d=>d.id===e.data.documentId)||snapshot.published.find(d=>d.document_id===e.data.documentId);
+   const allowed=snapshot.rows.documents.some(d=>d.id===e.data.documentId)||snapshot.published.some(d=>d.document_id===e.data.documentId);
+   const document=allowed&&realDocuments.get(e.data.documentId);
    if(!document)return;
    try{
-    const url=await docUrl(document.status?document:{status:'published',storage_path:document.storage_path});
+    const url=await docUrl(document);
     if(authorized()&&nonce===ticket)frame.contentWindow.postMessage({type:'ew-view-url',nonce,request,url},location.origin);
    }catch(error){
     if(authorized()&&nonce===ticket)frame.contentWindow.postMessage({type:'ew-view-url',nonce,request,error:error.message},location.origin);
    }
   }
  };
- affair.replaceChildren(...data.affairs.map(a=>new Option(a.name,a.id)));
+ affair.replaceChildren(new Option('Tous les dossiers',''),...data.affairs.map(a=>new Option(a.name,a.id)));
  role.onchange=selectRole;affair.onchange=showProfile;
  dialog.querySelector('button').onclick=()=>dialog.close();
  window.addEventListener('message',relay);
@@ -483,28 +504,142 @@ function openProfileSwitcher(){
  dialog.showModal();
  selectRole();
 }
-function createRoleReader(){
- // The frame receives a filtered snapshot and never creates a Supabase client.
- const blocked=()=>({error:{message:'Cette vue est en lecture seule. Reviens en Admin pour enregistrer.'}});
+let roleClientFiles=new Map();
+const roleFileUrls=new Map();
+const draftValues=new Map();
+const roleDraftStorage={
+ getItem:key=>draftValues.get(key),
+ setItem:(key,value)=>draftValues.set(key,value),
+ removeItem:key=>draftValues.delete(key)
+};
+function createRoleClient(){
+ const send=(type,values)=>window.parent.postMessage({type,nonce:viewNonce,...values},location.origin);
+ const failure=message=>({error:{message}});
+ const blocked=()=>failure('Cette action est indisponible dans le profil fictif.');
+ const changes=(table,put,remove=[])=>{
+  const removed=new Set(remove),next=new Map((data[table]||[]).filter(row=>!removed.has(row.id)).map(row=>[row.id,row]));
+  for(const row of put)next.set(row.id,row);
+  data[table]=[...next.values()];
+  send('ew-view-changes',{table,put,remove});
+ };
+ const stamp=()=>new Date().toISOString();
+ const newRow=value=>({id:uuid(),created_at:stamp(),...value});
+ const annotations=id=>(data.annotations||[]).filter(row=>row.document_id===id);
+ const notify=(recipient,kind,body,url)=>{
+  if(recipient)changes('notifications',[newRow({recipient_id:recipient,kind,body,url,is_read:false})]);
+ };
+ function rpc(name,args){
+  const document=documentById(args.p_document||args.p_document_id||args.p_id);
+  if(name==='offline_snapshot'&&document&&!document.catalogueOnly){
+   const current=orderedDocuments(data.documents.filter(row=>row.cabinet_id===document.cabinet_id&&row.status==='published'))[0]||document;
+   return {data:{document,current,rows:annotations(document.id)}};
+  }
+  if(name==='sync_offline_annotation'&&document&&!document.catalogueOnly&&hasPermission('annotate')){
+   const old=annotations(document.id).filter(row=>row.author_id===currentUser.id&&row.page===args.p_page
+    &&row.visibility===args.p_visibility&&isDrawing(row));
+   const row={...old[0]||newRow({document_id:document.id,author_id:currentUser.id,page:args.p_page,visibility:args.p_visibility}),
+    content:args.p_content,status:'open'};
+   changes('annotations',[row],old.slice(1).map(item=>item.id));
+   return {data:{status:'synced',rows:annotations(document.id)}};
+  }
+  if(name==='clear_own_page_annotations'&&document&&hasPermission('annotate')){
+   const ids=new Set((args.p_expected||[]).map(row=>row.id));
+   const removed=annotations(document.id).filter(row=>row.author_id===currentUser.id&&row.page===args.p_page&&ids.has(row.id)).map(row=>row.id);
+   changes('annotations',[],removed);return {data:removed};
+  }
+  if(name==='submit_corrections'&&document&&hasPermission('send')){
+   const pages=annotations(document.id).filter(row=>row.author_id===currentUser.id&&row.visibility==='shared'&&isActiveAnnotation(row));
+   if(!pages.length)return failure('Aucune correction partagée à envoyer.');
+   const referent=affairById(cabinetById(document.cabinet_id)?.affair_id)?.referent_id;
+   if(!referent)return failure('Aucun référent n’est affecté à cette affaire.');
+   const request=newRow({document_id:document.id,author_id:currentUser.id,author_name:profile.full_name,referent_id:referent,pages,status:'unseen',submitted_at:stamp()});
+   changes('correction_requests',[request]);
+   notify(referent,'correction_schema',document.filename,'?correction='+request.id);
+   return {data:request.id};
+  }
+  if(name==='set_correction_status'&&hasPermission('review')){
+   const request=data.correction_requests.find(row=>row.id===args.p_id&&row.referent_id===currentUser.id);
+   if(!request)return blocked();
+   changes('correction_requests',[{...request,status:args.p_status,review_comment:args.p_comment}]);
+   notify(request.author_id,'correction_feedback',documentById(request.document_id)?.filename,'?correction='+request.id);
+   return {data:true};
+  }
+  if(name==='publish_document'&&canPublish()&&document?.status==='draft'
+    &&args.p_public_path===document.cabinet_id+'/'+document.id+'.pdf'&&roleClientFiles.has(args.p_public_path)){
+   const earlier=data.documents.filter(row=>row.cabinet_id===document.cabinet_id&&row.status==='published');
+   changes('documents',[...earlier.map(row=>({...row,status:'archived'})),{
+    ...document,status:'published',draft_storage_path:document.storage_path,storage_path:args.p_public_path,published_at:stamp(),published_by:currentUser.id
+   }]);
+   return {data:true};
+  }
+  return blocked();
+ }
  return {
   from(table){
-   let rows=data[table]||[],one=false,denied=false;
+   let single=false,mutation,sorts=[],filters=[],bounds;
    const query={
-    select:()=>query, order:()=>query, range:()=>query, limit:()=>query, abortSignal:()=>query,
-    eq:(key,value)=>{rows=rows.filter(row=>row[key]===value);return query},
-    single:()=>{one=true;return query},maybeSingle:()=>{one=true;return query},
-    insert:deny,update:deny,delete:deny,upsert:deny,
-    then(resolve,reject){return Promise.resolve(denied?blocked():{data:one?(rows[0]||null):rows,error:null}).then(resolve,reject)},
+    select:()=>query,abortSignal:()=>query,
+    eq:(field,value)=>{filters.push(row=>row[field]===value||(typeof value==='string'&&row[field]&&typeof row[field]==='object'&&JSON.stringify(row[field])===value));return query},
+    is:(field,value)=>{filters.push(row=>(row[field]??null)===value);return query},
+    order:(field,{ascending=true}={})=>{sorts.push([field,ascending]);return query},
+    range:(from,to)=>{bounds=[from,to+1];return query},
+    limit:count=>{bounds=[0,count];return query},
+    single:()=>{single=true;return query},
+    maybeSingle:()=>{single=true;return query},
+    insert:value=>mutate('insert',value),update:value=>mutate('update',value),delete:()=>mutate('delete'),
+    then(resolve,reject){
+     const result=Promise.resolve().then(run);
+     return result.then(resolve,reject);
+    }
    };
-   function deny(){denied=true;return query}
+   function mutate(type,value){mutation={type,value};return query}
+   function run(){
+    let rows=(data[table]||[]).filter(row=>filters.every(filter=>filter(row)));
+    if(mutation){
+     if(!roleWritableTables.has(table))return blocked();
+     const {type,value}=mutation;
+     if(type==='insert'){
+      rows=(Array.isArray(value)?value:[value]).map(entry=>newRow({
+       ...(table==='cabinets'?{public_token:uuid()}:{}),
+       ...(table==='annotations'?{status:'open'}:{}),
+       ...(table==='affair_messages'?{sender_id:currentUser.id}:{}),...entry
+      }));
+      changes(table,rows);
+     }else if(type==='update'){
+      rows=rows.map(row=>({...row,...value}));changes(table,rows);
+     }else changes(table,[],rows.map(row=>row.id));
+    }
+    if(sorts.length)rows.sort((left,right)=>{
+     for(const [field,ascending] of sorts){
+      const diff=String(left[field]??'').localeCompare(String(right[field]??''),undefined,{numeric:true});
+      if(diff)return ascending?diff:-diff;
+     }
+     return 0;
+    });
+    if(bounds)rows=rows.slice(...bounds);
+    return {data:structuredClone(single?(rows[0]||null):rows),error:null};
+   }
    return query;
   },
   rpc(name,args={}){
-   const document=name==='offline_snapshot'&&data.documents.find(d=>d.id===args.p_document);
-   const result=Promise.resolve(document?{data:{document,current:document,rows:data.annotations.filter(a=>a.document_id===document.id)}}:blocked());
+   const result=Promise.resolve().then(()=>rpc(name,args));
    result.abortSignal=()=>result;return result;
   },
-  storage:{from:()=>({upload:async()=>blocked(),remove:async()=>blocked()})},
+  storage:{from:bucket=>({
+   async upload(path,blob){
+    if(bucket==='plans-drafts'?!hasPermission('upload'):bucket!=='plans-public'||!canPublish())return blocked();
+    roleClientFiles.set(path,blob);
+    send('ew-view-upload',{path,blob});return {data:{path}};
+   },
+   async download(path){
+    const blob=roleClientFiles.get(path);
+    if(blob)return {data:blob};
+    const document=data.documents.find(row=>row.storage_path===path);
+    if(!document)return blocked();
+    const response=await fetch(await docUrl(document));
+    return response.ok?{data:await response.blob()}:failure('Impossible de télécharger le PDF.');
+   }
+  })},
   functions:{invoke:async()=>blocked()},
   auth:{getUser:async()=>({data:{user:currentUser}}),signOut:async()=>blocked()},
  };
@@ -530,8 +665,9 @@ function initRoleView(){
  window.addEventListener('message',function receive(e){
   if(e.origin!==location.origin||e.source!==window.parent||e.data?.nonce!==viewNonce||e.data.type!=='ew-view-data')return;
   window.removeEventListener('message',receive);
-  profile=e.data.person;currentUser={id:profile.id};data=e.data.rows;setPublishedCatalogue(e.data.published||[]);
-  render();
+  profile=e.data.person;currentUser={id:profile.id};data=e.data.rows;
+  roleClientFiles=new Map(e.data.files||[]);setPublishedCatalogue(e.data.published||[]);
+  loadMySites().then(render);
  });
  let last=0;
  for(const event of ['pointerdown','keydown','scroll']){
@@ -546,8 +682,8 @@ function initRoleView(){
 function renderMySites(showAll=false){
  const view=$('#view');
  const available=[...data.affairs,...catalogue.affairs];
- const affairs=showAll||roleContext?available:available.filter(a=>activeSites.has(a.id));
- if(showAll||roleContext)affairs.sort((a,b)=>a.name.localeCompare(b.name,'fr'));
+ const affairs=showAll?available:available.filter(a=>activeSites.has(a.id));
+ if(showAll)affairs.sort((a,b)=>a.name.localeCompare(b.name,'fr'));
  else affairs.sort((a,b)=>String(activeSites.get(b.id)).localeCompare(String(activeSites.get(a.id))));
  view.innerHTML=`<div class="ew-screen-title"><div><h1>${showAll?'Tous les chantiers':'Mes chantiers'}</h1></div>
   ${showAll?'<button type="button" class="secondary" id="backMySites">Mes chantiers</button>':''}</div>
@@ -556,14 +692,14 @@ function renderMySites(showAll=false){
    <button type="button" class="secondary" id="scanMySite">${ewIcon('scan',18)} Scanner un QR</button>
    ${showAll?'':'<button type="button" class="secondary" id="listAllSites">Tous les chantiers</button>'}
   </div>
-  ${!showAll&&!roleContext&&activeSitesUnavailable?'<p role="status">Liste personnelle indisponible. <button type="button" class="secondary" id="retryMySites">Réessayer</button></p>':''}
+  ${!showAll&&activeSitesUnavailable?'<p role="status">Liste personnelle indisponible. <button type="button" class="secondary" id="retryMySites">Réessayer</button></p>':''}
   ${publishedCatalogueUnavailable?'<p role="status">Une partie des chantiers est indisponible. <button type="button" class="secondary" id="retryCatalogue">Réessayer</button></p>':''}
   <div class="ew-list ew-my-sites" id="myActiveSites" ${showAll?'':'data-personal-sites'}>${affairs.map(a=>`<div class="ew-my-site">
     <button type="button" class="ew-recent" data-my-site="${esc(a.id)}">${ewIcon('folder',20)}
      <span class="ew-recent-main"><strong>${esc(a.name)}</strong><small>${esc([clientOf(a),a.year].filter(Boolean).join(' · '))}</small></span>
      ${ewIcon('chevron',17)}
     </button>
-    ${!showAll&&!roleContext?`<button type="button" class="secondary ew-my-site-remove" data-remove-my-site="${esc(a.id)}" aria-label="Retirer ${esc(a.name)} de mes chantiers" title="Fin de chantier">×</button>`:''}
+    ${!showAll?`<button type="button" class="secondary ew-my-site-remove" data-remove-my-site="${esc(a.id)}" aria-label="Retirer ${esc(a.name)} de mes chantiers" title="Fin de chantier">×</button>`:''}
    </div>`).join('')||`<p class="ew-empty">${showAll?'Aucun chantier disponible.':'Aucun chantier en cours. Ouvre un chantier par QR, recherche ou lien pour l’ajouter ici.'}</p>`}</div>`;
  $('#retryMySites',view)?.addEventListener('click',async event=>{
   const button=event.currentTarget;
@@ -631,7 +767,7 @@ function renderHome(){const v=$('#view');
 }
 const openFolderGroups=new Set();
 function renderFolders(){
- const view=$('#view'),editable=!roleContext&&isCreator(),manager=!roleContext&&isManager();
+ const view=$('#view'),editable=isCreator(),manager=!roleContext&&isManager();
  view.innerHTML=`<div class="ew-screen-title"><div><h1>Mes dossiers</h1></div>
   ${editable?'<button data-action="create">+ Nouvelle affaire</button>':''}</div>
   <div class="ew-search">${ewIcon('search',22)}<input id="filterCabinet" type="search" placeholder="Rechercher dans les dossiers…" aria-label="Rechercher"></div>
@@ -969,8 +1105,8 @@ function openScanner(){
  })();
 }
 
-function openCreateAffair(){if(roleContext)return;if(!isCreator())return;let stage=0,model={client:'',end:'',year:String(new Date().getFullYear()),affair:'',referent:'',cabinets:['']};const m=modal('<div id="wizard"></div>');const w=$('#wizard',m);
- const draftKey='ew-new-affair-draft:'+currentUser.id,draftStorage=personalDevice?localStorage:sessionStorage;
+function openCreateAffair(){if(!isCreator())return;let stage=0,model={client:'',end:'',year:String(new Date().getFullYear()),affair:'',referent:'',cabinets:['']};const m=modal('<div id="wizard"></div>');const w=$('#wizard',m);
+ const draftKey='ew-new-affair-draft:'+currentUser.id,draftStorage=roleContext?roleDraftStorage:personalDevice?localStorage:sessionStorage;
  let wizardDirty=false,captureStep=()=>{};
  try{
   const draft=JSON.parse(draftStorage.getItem(draftKey)||'null');
@@ -1134,7 +1270,7 @@ function renderAnnotations(filter='open'){
    <span><strong>${esc(label)}</strong><small>${note.visibility==='personal'?'Personnelle':'Partagée'} · ${esc(annotationStatusLabel(note))}</small></span>${ewIcon('chevron',16)}
   </button>`;
  };
- const canEdit=d=>!roleContext&&hasPermission('annotate')&&canAccessDocument(d);
+ const canEdit=d=>hasPermission('annotate')&&canAccessDocument(d);
  const ownPageNotes=notes=>notes.filter(note=>note.author_id===currentUser.id&&isActiveAnnotation(note));
  function renderPage(document,page,notes){
   const own=ownPageNotes(notes);
@@ -1288,7 +1424,12 @@ function openAccountForm(person){
 }
 
 function openUpload(c){if(!hasPermission('upload'))return;const m=modal(`<h2>Importer un PDF — ${esc(c.name)}</h2><p class="warning">Le document sera un brouillon, invisible des clients jusqu'à publication.</p><form id="uploadForm"><label>Fichier PDF (max 50 Mo)</label><input type="file" accept="application/pdf,.pdf" id="file" required><label>Révision</label><input id="rev" value="A" required><button id="sendFile">Importer</button></form>`);$('#uploadForm',m).onsubmit=async e=>{e.preventDefault();const file=$('#file',m).files[0];if(!file||file.type!=='application/pdf'||file.size>52428800)return alert('Choisissez un fichier PDF de 50 Mo maximum.');try{$('#sendFile',m).disabled=true;const path=`${c.id}/${uuid()}.pdf`;const up=await sb.storage.from('plans-drafts').upload(path,file,{contentType:'application/pdf'});if(up.error)throw up.error;await add('documents',{cabinet_id:c.id,revision:$('#rev',m).value.trim(),filename:file.name,storage_path:path,uploader_id:currentUser.id,status:'draft'});m.remove();await refresh();selectedCabinet=c.id;renderCabinet();alertBox('PDF brouillon importé. Publication requise.')}catch(e){error(e);$('#sendFile',m).disabled=false}}}
-async function docUrl(d){if(roleContext)return previewPdfUrl(d);if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
+async function docUrl(d){if(roleContext){
+ const blob=roleClientFiles.get(d.storage_path);
+ if(!blob)return previewPdfUrl(d);
+ if(!roleFileUrls.has(d.storage_path))roleFileUrls.set(d.storage_path,URL.createObjectURL(blob));
+ return roleFileUrls.get(d.storage_path);
+ }if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
 async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
  const editButton=$('#editDrawing',m);
  if(editButton)editButton.onclick=async e=>{
@@ -1331,7 +1472,7 @@ async function downloadOffline(button,d){
  finally{button.disabled=false}
 }
 function openAnnotation(d,parent,page=1,maxPage){
- if(roleContext||!d||!hasPermission('annotate')||!canAccessDocument(d))return;
+ if(!d||!hasPermission('annotate')||!canAccessDocument(d))return;
  const m=modal(`<h2>Nouvelle annotation — ${esc(d.filename)}</h2><form id="annoForm"><label for="annoPage">Page PDF</label><input type="number" min="1" ${maxPage?`max="${maxPage}"`:''} value="${page}" id="annoPage" required><label for="annoText">Commentaire</label><textarea id="annoText" required maxlength="2000" placeholder="Repère, erreur constatée, correction…"></textarea><label for="annoVisibility">Visibilité</label><select id="annoVisibility"><option value="personal">Personnelle</option><option value="shared">Partagée (alerte au référent)</option></select><button>Enregistrer l’annotation</button><p class="error" hidden></p></form>`);
  if(document.body.classList.contains('ew-editing'))m.classList.add('ew-editor-dialog');
  $('#annoForm',m).onsubmit=async e=>{
@@ -1349,7 +1490,7 @@ function openAnnotation(d,parent,page=1,maxPage){
 function openReport(d,parent,annotation=null){if(!hasPermission('send'))return;const affair=affairById(cabinetById(d.cabinet_id)?.affair_id),m=modal(`<h2>Signaler un problème</h2><form id="reportForm"><label>Titre</label><input id="reportTitle" required value="${esc(isDrawing(annotation)?'Corrections du schéma':annotation?'Annotation à traiter':'')}"><label>Description</label><textarea id="reportBody">${esc(isDrawing(annotation)?'':annotation?.content||'')}</textarea><label>Priorité</label><select id="priority"><option value="normal">Normale</option><option value="important">Importante</option><option value="urgent">Urgente</option></select><p class="muted small">Destinataire automatique : référent de l'affaire ${esc(affair?.name)}</p><button>Envoyer au référent</button></form>`);$('#reportForm',m).onsubmit=async e=>{e.preventDefault();try{await add('reports',{cabinet_id:d.cabinet_id,document_id:d.id,annotation_id:annotation?.id||null,author_id:currentUser.id,referent_id:affair?.referent_id||null,title:$('#reportTitle',m).value,body:$('#reportBody',m).value,priority:$('#priority',m).value});m.remove();await refresh();alertBox('Signalement créé dans le logiciel. E-mail et push à configurer séparément.')}catch(e){error(e)}}}
 function publishButton(d){
  return canPublish()&&d.status==='draft'&&!d.catalogueOnly
-  ?`<button type="button" data-publish="${esc(d.id)}" ${roleContext?'disabled title="Disponible sur le compte réel"':''}>Publier</button>`:'';
+  ?`<button type="button" data-publish="${esc(d.id)}">Publier</button>`:'';
 }
 function bindPublishButtons(container){
  $$('[data-publish]',container).forEach(button=>button.onclick=()=>publishDocument(button,container));
@@ -1357,7 +1498,7 @@ function bindPublishButtons(container){
 const publishingDocuments=new Set();
 async function publishDocument(button,container){
  const d=data.documents.find(row=>row.id===button.dataset.publish);
- if(!canPublish()||roleContext||d?.status!=='draft'||publishingDocuments.has(d.id))return;
+ if(!canPublish()||d?.status!=='draft'||publishingDocuments.has(d.id))return;
  const owner=currentUser.id;
  if(!confirm(`Publier officiellement « ${d.filename} » ?`))return;
  publishingDocuments.add(d.id);
@@ -1710,7 +1851,7 @@ function labelWmf(layout){
  return new Blob([buffer],{type:'application/octet-stream'});
 }
 function openLabelEditor(c){
- const editable=!roleContext&&isCreator();
+ const editable=isCreator();
  let matrix;
  try{matrix=qrMatrix(c)}catch(err){error(err);return}
  let baseline=c.label_settings??null,saved=labelSettings(c),layout,saving=false;
@@ -1838,7 +1979,7 @@ function updateOfflineScreen(){
 }
 async function init(){if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
  window.EW_OFFLINE.init({
-  client:sb,canAccessDocument,canManageSymbols:()=>isManager(),manageSymbols:manageSymbolLibrary,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>!roleContext&&hasPermission('annotate'),showFolioTools:()=>profile?.role!=='terrain',canSend:()=>!roleContext&&hasPermission('send'),
+  client:sb,canAccessDocument,canManageSymbols:()=>isManager(),manageSymbols:manageSymbolLibrary,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),canSend:()=>hasPermission('send'),
   report:error,submit:submitCorrectionRequest,isActiveAnnotation,
   openOnline:async id=>{await loadAll();await openDocument(id)},
   back:async()=>{tab='account';if(roleContext)render();else await signedIn()},
