@@ -33,6 +33,7 @@ jobs:
           test -s _site/config.js
           cp app.js _site/app.js
           cp index.html _site/index.html
+          cp installer.html _site/installer.html
           cp pdf-editor.js _site/pdf-editor.js
           cp symbol-library.js _site/symbol-library.js
           cp pdf-editor.css _site/pdf-editor.css
