@@ -53,7 +53,41 @@ function drawArrow(ctx,o,w,h){
 function textSize(o,width){return Math.max(MIN_TEXT_SIZE,width*(o.fontSize||.025))}
 function textAngle(o){return (o.rotation||0)*Math.PI/180}
 function setTextFont(ctx,size){ctx.font='bold '+size+'px sans-serif';ctx.textBaseline='middle'}
-function draw(ctx,list,w,h){for(const o of list){ctx.save();ctx.lineJoin=ctx.lineCap='round';if(o.k==='white'){ctx.fillStyle='#fff';ctx.fillRect(Math.min(o.x,o.x2)*w,Math.min(o.y,o.y2)*h,Math.abs(o.x2-o.x)*w,Math.abs(o.y2-o.y)*h)}else if(o.k==='text'){ctx.fillStyle=o.color||'#30343a';setTextFont(ctx,textSize(o,w));ctx.translate(o.x*w,o.y*h);ctx.rotate(textAngle(o));ctx.fillText(o.text||'',0,0)}else if(o.k==='folio-arrow'){drawArrow(ctx,o,w,h)}else if(o.k==='bubble'){drawBubble(ctx,o,w,h)}else if(o.k==='symbol'){renderSym(ctx,o,w,h)}else{ctx.strokeStyle=o.color||'#333';ctx.lineWidth=Math.max(1,w*(o.width||.003));if(o.k==='highlight'){ctx.globalAlpha=.35;ctx.strokeStyle=o.color||'#efc400'}ctx.beginPath();if(o.k==='pen'||o.k==='highlight'){(o.pts||[]).forEach((p,i)=>i?ctx.lineTo(p[0]*w,p[1]*h):ctx.moveTo(p[0]*w,p[1]*h))}else{ctx.moveTo(o.x*w,o.y*h);ctx.lineTo(o.x2*w,o.y2*h)}ctx.stroke()}ctx.restore()}}
+const photoDataLimit=400000;
+function photoAsset(cache,source){
+ if(cache.has(source))return cache.get(source);
+ if(typeof source!=='string'||source.length>photoDataLimit||!/^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(source))return null;
+ const image=new Image(),asset={image:null,ready:null};
+ asset.ready=new Promise((resolve,reject)=>{
+  image.onload=()=>{asset.image=image;resolve(image)};
+  image.onerror=()=>reject(Error('Une photo du folio est illisible.'));
+  image.src=source;
+ });
+ cache.set(source,asset);
+ return asset;
+}
+async function preparePhoto(file){
+ const url=URL.createObjectURL(file),image=new Image(),canvas=E('canvas');
+ try{
+  await new Promise((resolve,reject)=>{
+   image.onload=resolve;image.onerror=()=>reject(Error('Photo illisible. Essaie une photo en JPEG ou PNG.'));
+   image.src=url;
+  });
+  const {naturalWidth:width,naturalHeight:height}=image,ratio=width/height;
+  let scale=Math.min(1,1800/Math.max(width,height));
+  for(let attempt=0;attempt<7;attempt++){
+   canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+   const ctx=canvas.getContext('2d',{alpha:false});
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.drawImage(image,0,0,canvas.width,canvas.height);
+   const source=canvas.toDataURL('image/jpeg',.84);
+   if(source.startsWith('data:image/jpeg;base64,')&&source.length<=photoDataLimit)return {source,ratio};
+   scale*=.78;
+  }
+  throw Error('Cette photo est trop volumineuse.');
+ }finally{URL.revokeObjectURL(url);canvas.width=canvas.height=0}
+}
+function draw(ctx,list,w,h,photos){for(const o of list){ctx.save();ctx.lineJoin=ctx.lineCap='round';if(o.k==='white'){ctx.fillStyle='#fff';ctx.fillRect(Math.min(o.x,o.x2)*w,Math.min(o.y,o.y2)*h,Math.abs(o.x2-o.x)*w,Math.abs(o.y2-o.y)*h)}else if(o.k==='text'){ctx.fillStyle=o.color||'#30343a';setTextFont(ctx,textSize(o,w));ctx.translate(o.x*w,o.y*h);ctx.rotate(textAngle(o));ctx.fillText(o.text||'',0,0)}else if(o.k==='photo'){const image=photos?.get(o.source)?.image;if(image)ctx.drawImage(image,(o.x-o.w/2)*w,(o.y-o.h/2)*h,o.w*w,o.h*h)}else if(o.k==='folio-arrow'){drawArrow(ctx,o,w,h)}else if(o.k==='bubble'){drawBubble(ctx,o,w,h)}else if(o.k==='symbol'){renderSym(ctx,o,w,h)}else{ctx.strokeStyle=o.color||'#333';ctx.lineWidth=Math.max(1,w*(o.width||.003));if(o.k==='highlight'){ctx.globalAlpha=.35;ctx.strokeStyle=o.color||'#efc400'}ctx.beginPath();if(o.k==='pen'||o.k==='highlight'){(o.pts||[]).forEach((p,i)=>i?ctx.lineTo(p[0]*w,p[1]*h):ctx.moveTo(p[0]*w,p[1]*h))}else{ctx.moveTo(o.x*w,o.y*h);ctx.lineTo(o.x2*w,o.y2*h)}ctx.stroke()}ctx.restore()}}
 
 function bubbleBox(ctx,o,w,h){
  const size=Math.max(9,w*.032),step=size*1.25,pad=size*.55,limit=Math.max(size*6,w*.34);
@@ -178,6 +212,12 @@ async function exportCartouche(output,original,extra,viewport,index){
 }
 async function paintExportedCorrections(output,destination,objects,viewport,referenceWidth,resolveArrow){
  if(!objects.length)return;
+ const photos=new Map();
+ await Promise.all(objects.filter(o=>o.k==='photo').map(o=>{
+  const asset=photoAsset(photos,o.source);
+  if(!asset)throw Error('Une photo du folio est illisible.');
+  return asset.ready;
+ }));
  const w=referenceWidth,h=w*viewport.height/viewport.width;
  const scale=Math.min(3,3600/Math.max(w,h),Math.sqrt(9000000/(w*h)));
  const canvas=E('canvas');
@@ -185,7 +225,7 @@ async function paintExportedCorrections(output,destination,objects,viewport,refe
  try{
   const ctx=canvas.getContext('2d');
   ctx.scale(canvas.width/w,canvas.height/h);
-  draw(ctx,objects,w,h);
+  draw(ctx,objects,w,h,photos);
   const image=await output.embedPng(await (await canvasPng(canvas)).arrayBuffer());
   const [x,y]=viewport.convertToPdfPoint(0,viewport.height);
   const [rightX,rightY]=viewport.convertToPdfPoint(viewport.width,viewport.height);
@@ -248,6 +288,7 @@ async function exportCorrections(bytes,rows,referenceWidth){
 function translateObject(o,dx,dy){o.x=clamp(o.x+dx);o.y=clamp(o.y+dy);if(o.x2!==undefined)o.x2=clamp(o.x2+dx);if(o.y2!==undefined)o.y2=clamp(o.y2+dy);if(o.pts)o.pts=o.pts.map(p=>[clamp(p[0]+dx),clamp(p[1]+dy)])}
 function hit(o,x,y,w,h,zoom,ctx){
  const tolerance=14/zoom,px=x*w,py=y*h;
+ if(o.k==='photo')return Math.abs(px-o.x*w)<=o.w*w/2+tolerance&&Math.abs(py-o.y*h)<=o.h*h/2+tolerance;
  if(o.k==='symbol'){
   const angle=-(o.rotation||0)*Math.PI/180,dx=px-o.x*w,dy=py-o.y*h;
   return Math.abs(dx*Math.cos(angle)-dy*Math.sin(angle))<=(o.w||.07)*w/2+tolerance
@@ -339,6 +380,11 @@ const textInput=E('input'),textLabel=E('label','Texte sur le schéma'),textOk=E(
 textInput.required=true;textInput.maxLength=250;textLabel.append(textInput);textCancel.type='button';
 textForm.append(textLabel,textOk,textCancel);
 info.setAttribute('role','status');
+const photoTools=E('div',undefined,'ew-editor-text-form'),photoInput=E('input'),takePhoto=E('button','Prendre une photo'),pickPhoto=E('button','Choisir une photo','secondary'),closePhoto=E('button','Annuler','secondary');
+photoTools.hidden=true;photoTools.setAttribute('role','group');photoTools.setAttribute('aria-label','Ajouter une photo');
+photoInput.type='file';photoInput.accept='image/*';photoInput.hidden=true;photoInput.setAttribute('aria-label','Fichier photo');
+for(const button of [takePhoto,pickPhoto,closePhoto])button.type='button';
+photoTools.append(takePhoto,pickPhoto,closePhoto);
 const folioForm=E('form',undefined,'ew-editor-text-form');folioForm.hidden=true;
 const folioWhere=E('select'),folioAfter=E('input'),folioAdd=E('button','Insérer le folio'),folioAbort=E('button','Annuler','secondary');
 folioAbort.type='button';
@@ -353,10 +399,11 @@ folioWhere.onchange=()=>{
  if(explicit)folioAfter.focus();
 };
 folioForm.append(label('Position du nouveau folio',folioWhere),folioAfterLabel,folioAdd,folioAbort);
-panel.append(progress,viewport);if(!readOnly)panel.append(textForm,folioForm,library,dock);panel.append(info);dock.append(tools,options);backdrop.append(panel);document.body.append(backdrop);document.body.classList.add('ew-editing');
+panel.append(progress,viewport);if(!readOnly)panel.append(textForm,folioForm,photoTools,photoInput,library,dock);panel.append(info);dock.append(tools,options);backdrop.append(panel);document.body.append(backdrop);document.body.classList.add('ew-editing');
 let loadingTask,page=1,activeCrop=null,mode='navigate',items=[],rows=[],own=null,draft=null,dirty=false,busy=false,baseW=1,baseH=1,zoom=1,tx=0,ty=0,pan=null,gesture=null,inkScale=1,pdfPage=null,qualityTimer=null,selectedId=null,drag=null,symbolCatalog=[...BUILTIN_SYMBOLS];
 const pointers=new Map();
-let groupingIds=null;
+let groupingIds=null,photoRequest=0,pendingPhoto=null;
+const photoCache=new Map();
 const undoStack=[],redoStack=[];
 let currentState='[]',savedState='[]',textTarget=null,loading=false,saving=false;
 function refreshHistory(){
@@ -403,7 +450,30 @@ let regularColor=color.value,highlightColor='#efc400';
 function selectMode(m){
  if(mode==='highlight'&&m!=='highlight'){highlightColor=color.value;color.value=regularColor}
  if(mode!=='highlight'&&m==='highlight'){regularColor=color.value;color.value=highlightColor}
- cancelText();groupingIds=null;mode=m;if(m!=='select')selectedId=null;refreshSelection();Object.entries(buttons).forEach(([k,b])=>b.classList.toggle('is-active',k===m));refreshHistory();ink.style.cursor=m==='navigate'?'grab':m==='text'?'text':'crosshair';setStatus(m==='bubble'?'Touche le schéma à l’endroit où tu veux poser la bulle.':m==='navigate'?(correctionAuthor?'Envoyé par '+correctionAuthor:'Navigation : un doigt pour déplacer, deux pour zoomer. Touchez un renvoi PDF pour changer de folio.'):'Outil actif : '+buttons[m]?.textContent+'. Deux doigts pour naviguer.')}
+ cancelText();photoRequest++;pendingPhoto=null;photoTools.hidden=true;groupingIds=null;mode=m;if(m!=='select')selectedId=null;refreshSelection();Object.entries(buttons).forEach(([k,b])=>b.classList.toggle('is-active',k===m));refreshHistory();ink.style.cursor=m==='navigate'?'grab':m==='text'?'text':'crosshair';setStatus(m==='bubble'?'Touche le schéma à l’endroit où tu veux poser la bulle.':m==='navigate'?(correctionAuthor?'Envoyé par '+correctionAuthor:'Navigation : un doigt pour déplacer, deux pour zoomer. Touchez un renvoi PDF pour changer de folio.'):'Outil actif : '+buttons[m]?.textContent+'. Deux doigts pour naviguer.')}
+const photoButton=E('button','Photo');photoButton.type='button';buttons.photo=photoButton;
+photoButton.onclick=()=>{
+ if(busy||readOnly)return;
+ if(!folioForm.hidden)cancelFolio();
+ if(!photoTools.hidden||mode==='photo'){selectMode('navigate');return}
+ library.hidden=true;selectMode('navigate');photoTools.hidden=false;takePhoto.focus();
+};
+takePhoto.onclick=()=>{photoInput.setAttribute('capture','environment');photoInput.click()};
+pickPhoto.onclick=()=>{photoInput.removeAttribute('capture');photoInput.click()};
+closePhoto.onclick=()=>selectMode('navigate');
+photoInput.onchange=async()=>{
+ const file=photoInput.files?.[0];photoInput.value='';
+ if(!file)return;
+ const request=++photoRequest,origin=page;
+ photoTools.hidden=true;setStatus('Préparation de la photo…');
+ try{
+  const photo=await preparePhoto(file);
+  if(request!==photoRequest||page!==origin||busy||!backdrop.isConnected)return;
+  selectMode('photo');pendingPhoto=photo;setStatus('Touche le folio pour placer la photo.');
+ }catch(err){
+  if(request===photoRequest&&backdrop.isConnected)setStatus(err.message,true);
+ }
+};
 const addFolioButton=E('button','+ Folio vierge');addFolioButton.type='button';
 addFolioButton.onclick=()=>{
  if(busy||activeExtra||!textForm.hidden||!folioForm.hidden)return;
@@ -417,6 +487,7 @@ function cancelFolio(){
 folioAbort.onclick=cancelFolio;
 const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['Surligneur','highlight'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['+ Annotation','bubble'],['⌫ Gomme','erase'],['↶ Annuler','undo'],['↷ Rétablir','redo']];
 for(const [name,k]of choices){const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(busy)return;if(!folioForm.hidden)cancelFolio();if(k==='undo')return stepHistory(undoStack,redoStack,'Modification annulée.');if(k==='redo')return stepHistory(redoStack,undoStack,'Modification rétablie.');if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
+tools.insertBefore(photoButton,buttons.bubble);
 if(showFolioTools)tools.append(addFolioButton);
 const byId=id=>items.find(o=>o.id===id);
 const selected=()=>byId(selectedId);
@@ -425,7 +496,7 @@ function members(o=selected()){
  return o.grouped&&o.groupId?items.filter(q=>q.groupId===o.groupId&&q.grouped):[o];
 }
 function refreshSelection(){
- const o=selected(),selecting=Boolean(groupingIds),editable=o&&(o.k==='symbol'||o.k==='text');
+ const o=selected(),selecting=Boolean(groupingIds),editable=o&&['symbol','text','photo'].includes(o.k);
  actions.hidden=mode!=='select'||!o;
  editTextBtn.disabled=selecting||!o||!['text','bubble'].includes(o.k);
  editTextBtn.textContent=o?.k==='bubble'?'Modifier la bulle':'Modifier texte';
@@ -438,7 +509,8 @@ function refreshSelection(){
  groupBtn.disabled=!o||(!selecting&&members(o).length>1);
  splitBtn.textContent=selecting?'Annuler':'Dissocier';
  splitBtn.disabled=!selecting&&members(o).length<2;
- rotateBtn.disabled=growBtn.disabled=shrinkBtn.disabled=selecting||!editable;
+ growBtn.disabled=shrinkBtn.disabled=selecting||!editable;
+ rotateBtn.disabled=selecting||!o||!['symbol','text'].includes(o.k);
  deleteBtn.disabled=selecting;
 }
 function mutate(msg){commitChange(msg+' · Enregistrer pour conserver.')}
@@ -486,6 +558,11 @@ function scaleSelected(factor){
   const size=Math.round(textSize(o,baseW)),step=factor>1?2:-2;
   o.fontSize=clamp(size+step,MIN_TEXT_SIZE,MAX_TEXT_SIZE)/Math.max(1,baseW);
   mutate('Taille du texte modifiée');
+ }else if(o?.k==='photo'){
+  const bound=clamp(factor,.06/Math.max(o.w,o.h),.94/Math.max(o.w,o.h));
+  o.w*=bound;o.h*=bound;
+  o.x=clamp(o.x,o.w/2,1-o.w/2);o.y=clamp(o.y,o.h/2,1-o.h/2);
+  mutate('Taille de la photo modifiée');
  }else if(o?.k==='symbol'){
   o.w=clamp((o.w||.07)*factor,.02,.4);o.h=clamp((o.h||.09)*factor,.02,.4);mutate('Taille modifiée');
  }
@@ -552,6 +629,8 @@ function drawSelection(ctx,o){
  }else if(o.k==='bubble'){
   const box=bubbleBox(ctx,o,baseW,baseH);
   ctx.strokeRect(box.x-2,box.y-2,box.width+4,box.height+4);
+ }else if(o.k==='photo'){
+  ctx.strokeRect(x-o.w*baseW/2-3,y-o.h*baseH/2-3,o.w*baseW+6,o.h*baseH+6);
  }else if(o.k==='symbol'){
   const width=(o.w||.07)*baseW,height=(o.h||.09)*baseH;
   ctx.translate(x,y);ctx.rotate((o.rotation||0)*Math.PI/180);
@@ -563,7 +642,15 @@ function paint(){
  const ctx=ink.getContext('2d');
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ink.width,ink.height);
  ctx.setTransform(inkScale*zoom,0,0,inkScale*zoom,tx*inkScale,ty*inkScale);
- draw(ctx,otherDrawings(),baseW,baseH);draw(ctx,items,baseW,baseH);
+ const others=otherDrawings();
+ const sources=new Set([...others,...items].filter(o=>o.k==='photo').map(o=>o.source));
+ for(const source of photoCache.keys())if(!sources.has(source))photoCache.delete(source);
+ for(const source of sources)if(!photoCache.has(source)){
+  const asset=photoAsset(photoCache,source);
+  asset?.ready.then(()=>{if(backdrop.isConnected&&photoCache.get(source)===asset)paint()})
+   .catch(err=>{if(backdrop.isConnected&&photoCache.get(source)===asset)setStatus(err.message,true)});
+ }
+ draw(ctx,others,baseW,baseH,photoCache);draw(ctx,items,baseW,baseH,photoCache);
  if(mode==='select'){
   const highlighted=groupingIds?items.filter(o=>groupingIds.has(o.id)):members();
   highlighted.forEach(o=>drawSelection(ctx,o));
@@ -932,7 +1019,7 @@ ink.addEventListener('pointerdown',e=>{
   drag=selectedId?{x:point.x,y:point.y,list:members()}:null;
   refreshSelection();paint();return;
  }
- if(mode==='erase'||mode==='text'||mode==='bubble'){tapAction={mode,x:e.clientX,y:e.clientY};return}
+ if(mode==='erase'||mode==='text'||mode==='bubble'||mode==='photo'){tapAction={mode,x:e.clientX,y:e.clientY};return}
  const highlight=mode==='highlight';
  draft={k:mode,id:crypto.randomUUID(),x:point.x,y:point.y,x2:point.x,y2:point.y,pts:[[point.x,point.y]],color:color.value,width:Number(stroke.value)*(highlight?.004:.001)};
  paint();
@@ -975,6 +1062,12 @@ function finish(e){
  if(tapAction){
   const action=tapAction;tapAction=null;const point=norm(e);
   if(!point.inside||Math.hypot(e.clientX-action.x,e.clientY-action.y)>14)return;
+  if(action.mode==='photo'&&pendingPhoto){
+   const {source,ratio}=pendingPhoto;
+   const w=Math.min(.70,.70*baseH*ratio/baseW),h=w*baseW/(ratio*baseH);
+   const object={k:'photo',id:crypto.randomUUID(),source,w,h,x:clamp(point.x,w/2,1-w/2),y:clamp(point.y,h/2,1-h/2)};
+   items.push(object);selectMode('select');selectedId=object.id;mutate('Photo ajoutée');return;
+  }
   const object=objectAt(point);
   if(action.mode==='group'){
    if(!object||!groupingIds)return;
@@ -1068,7 +1161,7 @@ if(refreshAnnotations)window.addEventListener('ew-offline-change',async()=>{
 },{signal:backdrop._resizeCtl.signal});
 function keyboardNavigation(event){
  if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!pdf||loading)return;
- if(!textForm.hidden||!folioForm.hidden||!pagePicker.hidden||!library.hidden)return;
+ if(!textForm.hidden||!folioForm.hidden||!photoTools.hidden||!pagePicker.hidden||!library.hidden)return;
  const target=event.target;
  if(target instanceof HTMLElement&&(target.isContentEditable||target.closest('input,textarea,select,[role="slider"],[role="textbox"]')))return;
  // A form or dialog opened over the drawing takes priority over page navigation.
@@ -1125,7 +1218,7 @@ function end(){
  viewportObserver?.disconnect();clearTimeout(qualityTimer);clearTimeout(prefetchTimer);pageSerial++;cancelDetail();
  for(const task of renderTasks){try{task.cancel()}catch(_){}}
  for(const entry of pageCache.values())entry.canvas.width=entry.canvas.height=0;
- pageCache.clear();detailCanvas.width=detailCanvas.height=0;pdfCanvas.width=pdfCanvas.height=0;ink.width=ink.height=0;
+ photoCache.clear();pageCache.clear();detailCanvas.width=detailCanvas.height=0;pdfCanvas.width=pdfCanvas.height=0;ink.width=ink.height=0;
  loadingTask?.destroy().catch(()=>{});backdrop._resizeCtl?.abort();backdrop.remove();
  document.body.classList.remove('ew-editing');onClose?.();
 }
