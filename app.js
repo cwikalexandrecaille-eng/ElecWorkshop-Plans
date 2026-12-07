@@ -74,6 +74,7 @@ function handleActivity(){
 
 }
 function isManager(person=profile){return ['admin','chef'].includes(person?.role)}
+function canPublish(person=profile){return person?.active&&(isManager(person)||person.role==='referent')}
 function hasPermission(key,person=profile){
  if(!person?.active)return false;
  if(isManager(person))return true;
@@ -106,6 +107,7 @@ function ewIcon(name,size=21){const p={
  message:'<path d="M20 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.8-4A8.5 8.5 0 1 1 20 11.5z"/>',
  database:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',
  scan:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M7 12h10M9 8h1v1H9zM14 15h1v1h-1z"/>',
+ refresh:'<path d="M20 5v5h-5M4 19v-5h5"/><path d="M5.2 9a7 7 0 0 1 11.6-3L20 10M4 14l3.2 4A7 7 0 0 0 18.8 15"/>',
  search:'<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>',
  arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',
  chevron:'<path d="m9 18 6-6-6-6"/>',
@@ -229,10 +231,10 @@ function downloads(name,blob){const a=document.createElement('a'),url=URL.create
 function clientLogo(){return cfg.companyLogoUrl?`<img class="client-logo" src="${esc(cfg.companyLogoUrl)}" alt="Logo entreprise">`:`<h2>${esc(cfg.companyName||'Entreprise')}</h2>`}
 async function publicPage(token){sessionBar.innerHTML='';main('<section class="card" role="status">Chargement de la documentation…</section>');if(!sb){main('<section class="card error">Configuration Supabase manquante. Voir config.js.</section>');return}
  try{const res=await sb.rpc('public_cabinet',{p_token:token});if(res.error)throw res.error;const v=res.data;if(!v){main('<section class="card">QR code inconnu.</section>');return}
- const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWorkshop Plans</p></section><div style="text-align:center"><button data-action="login" class="secondary">Accès professionnel</button></div>`);
+ const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWorkshop Plans</p></section><div style="text-align:center"><button data-action="login" class="secondary">Accès professionnel</button> <button type="button" data-action="refresh-public" class="secondary">Rafraîchir</button></div>`);
  $('#publicDocs').innerHTML=docs.length?docs.map((d,index)=>`<div class="item"><button type="button" data-public-pdf="${index}">Consulter ${esc(d.name)} — Rév. ${esc(d.revision)}</button><a class="btn secondary" target="_blank" rel="noopener" href="${esc(publicPdfUrl(d.path))}">Ouvrir / télécharger le PDF original</a></div>`).join(''):`<div class="empty"><h2>Documentation en préparation…</h2><p>La documentation de cette armoire n’est pas encore disponible à la consultation.</p><p>Nous vous invitons à réessayer ultérieurement.</p><p>Merci de votre compréhension.</p></div>`;
  $$('[data-public-pdf]').forEach(button=>button.onclick=async()=>{const d=docs[Number(button.dataset.publicPdf)];if(!d)return;button.disabled=true;try{await window.EW_PDF_EDITOR.open({document:{filename:d.name,revision:d.revision},user:{id:null},docUrl:async()=>publicPdfUrl(d.path),readOnly:true,annotationRows:[],catalogRows:[]})}catch(err){error(err)}finally{button.disabled=false}});
- buttonEvents({login:()=>{if(currentUser)render();else showLogin()}})
+ buttonEvents({login:()=>{if(currentUser)render();else showLogin()},'refresh-public':()=>publicPage(token)})
  }catch(e){main('<section class="card error">Documentation indisponible. Vérifie la connexion et réessaie.</section>');error(e)}}
 function showLogin(){sessionBar.innerHTML='';if(!sb){main('<section class="card error">Connexion à la base indisponible.</section>');return}
  main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWorkshop <span>Plans</span></strong></div><div class="ew-login-intro"><h1>Bienvenue</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWorkshop Plans</p></section></div>`);
@@ -350,13 +352,40 @@ async function loadAll(){let tables=['clients','end_clients','affairs','cabinets
  await loadPublishedCatalogue();
 }
 async function refresh(){await loadAll();render()}
+async function refreshWorkspace(button){
+ if(!navigator.onLine){alertBox('Reconnecte-toi pour rafraîchir.',true);return}
+ const owner=currentUser.id,view=$('#view');
+ const affairId=$('[data-open-site]',view)?.dataset.openSite;
+ const cabinetId=$('[data-open-cabinet]',view)?.dataset.openCabinet;
+ const directory=$('#myActiveSites:not([data-personal-sites])',view);
+ const originalView=view.firstElementChild;
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ try{
+  if(!roleContext){
+   window.EW_UPDATES?.check();
+   await Promise.all([loadAll(),loadMySites()]);
+  }
+  if(currentUser?.id!==owner||!button.isConnected||view.firstElementChild!==originalView)return;
+  if(cabinetId&&cabinetById(cabinetId))renderCabinet();
+  else if(affairId&&affairById(affairId))renderSiteHome(affairId);
+  else if(directory)renderMySites(true);
+  else render();
+  $('#ew-refresh')?.focus({preventScroll:true});
+  alertBox(publishedCatalogueUnavailable||activeSitesUnavailable?'Rafraîchissement partiel. Réessaie dans un instant.':'Plans rafraîchis.',publishedCatalogueUnavailable||activeSitesUnavailable);
+ }catch(err){error(err)}finally{
+  button.disabled=false;
+  button.removeAttribute('aria-busy');
+ }
+}
 function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  const nav=isSiteView()?[['home','cabinet','Mes chantiers'],['annotations','pen','Mes corrections'],['notifications','bell','Notifications'],['account','user','Compte']]:[['home','home',hasMySites()?'Mes chantiers':'Accueil'],['folders','folder','Dossiers'],...(profile.role==='terrain'?[]:[['documents','file','Documents']]),['annotations','pen','Annotations'],['account','user','Compte']];
  const extra=isSiteView()?[]:[['reports','message','Signalements'],['notifications','bell','Notifications'],['backup','database','Sauvegardes'],...(canManageAccounts()?[['accounts','users','Utilisateurs']]:[])];
  if(isSiteView()&&!nav.some(item=>item[0]===tab)&&tab!=='offline')tab='home';
  const tabs=[...nav,...extra],selected=tabs.find(x=>x[0]===tab)||nav[0],notifCount=data.notifications.filter(n=>n.recipient_id===currentUser.id&&!n.is_read&&!notificationTreated(n)).length;
- main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav${profile.role==='terrain'?' ew-site-nav':''}" aria-label="Navigation principale">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
+ main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong><small>Plans</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWorkshop</strong> Plans</span></div><div class="ew-header-actions"><button type="button" class="ew-icon-button" id="ew-refresh" aria-label="Rafraîchir" title="Rafraîchir">${ewIcon("refresh",22)}</button><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav${profile.role==='terrain'?' ew-site-nav':''}" aria-label="Navigation principale">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
  $$('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
+ $('#ew-refresh').onclick=event=>refreshWorkspace(event.currentTarget);
  $('#ew-search-open').onclick=openSearch;$('#ew-scan').onclick=openScanner;
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
  const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
@@ -368,7 +397,7 @@ function profileViewRows(person){
  const cabinets=data.cabinets.filter(c=>affairIds.has(c.affair_id));
  const cabinetIds=new Set(cabinets.map(c=>c.id));
  const documents=data.documents.filter(d=>cabinetIds.has(d.cabinet_id)&&
-  (['published','archived'].includes(d.status)||hasPermission('upload',person)));
+  (['published','archived'].includes(d.status)||hasPermission('upload',person)||canPublish(person)));
  const documentIds=new Set(documents.map(d=>d.id));
  return {
   affairs,cabinets,documents,
@@ -559,7 +588,7 @@ function renderSiteHome(affairId){
  const v=$('#view'),a=affairById(affairId);
  const cabinets=[...data.cabinets,...catalogue.cabinets].filter(c=>c.affair_id===affairId);
  const documents=[...data.documents,...catalogue.documents];
- v.innerHTML=`<div class="ew-screen-title"><div><h1>Chantier</h1></div>${hasMySites()?'<button type="button" class="secondary" id="backMySites">Mes chantiers</button>':''}</div>${a?`<section class="card"><h2>${esc(a.name)}</h2><p class="muted">${esc(clientOf(a)||'')}</p>${affairActions(a)}<div class="ew-list">${cabinets.map(c=>`<button class="ew-recent" data-site-cabinet="${esc(c.id)}"><span class="ew-recent-icon">${ewIcon('cabinet',26)}</span><span class="ew-recent-main"><strong>${esc(c.name)}</strong><span>${documents.filter(d=>d.cabinet_id===c.id).length} schéma(s)</span></span>${ewIcon('chevron',20)}</button>`).join('')||'<p>Aucune armoire disponible pour le moment.</p>'}</div></section>`:''}`;
+ v.innerHTML=`<div class="ew-screen-title"><div><h1>Chantier</h1></div>${hasMySites()?'<button type="button" class="secondary" id="backMySites">Mes chantiers</button>':''}</div>${a?`<section class="card" data-open-site="${esc(a.id)}"><h2>${esc(a.name)}</h2><p class="muted">${esc(clientOf(a)||'')}</p>${affairActions(a)}<div class="ew-list">${cabinets.map(c=>`<button class="ew-recent" data-site-cabinet="${esc(c.id)}"><span class="ew-recent-icon">${ewIcon('cabinet',26)}</span><span class="ew-recent-main"><strong>${esc(c.name)}</strong><span>${documents.filter(d=>d.cabinet_id===c.id).length} schéma(s)</span></span>${ewIcon('chevron',20)}</button>`).join('')||'<p>Aucune armoire disponible pour le moment.</p>'}</div></section>`:''}`;
  $('#backMySites',v)?.addEventListener('click',()=>renderMySites());
  bindAffairActions(v);
  $$('[data-site-cabinet]',v).forEach(b=>b.onclick=()=>{const cabinet=cabinetById(b.dataset.siteCabinet);if(cabinet)openCabinet(cabinet)});
@@ -568,7 +597,7 @@ function renderSiteCabinet(){
  tab='home';render();
  const c=cabinetById(selectedCabinet);if(!c)return;
  const a=affairById(c.affair_id),v=$('#view'),docs=orderedDocuments((c.catalogueOnly?catalogue.documents:data.documents).filter(d=>d.cabinet_id===c.id));
- v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card"><h2>Schémas</h2>${a?affairActions(a):''}${c.public_token?'<button type="button" class="secondary" id="siteQr">Voir le QR code</button>':''}${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${!d.catalogueOnly&&hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button><button class="secondary" data-site-annotation="${esc(d.id)}">Commentaire de folio</button>`:''}${!d.catalogueOnly&&personalDevice?`<button class="secondary" data-site-offline="${esc(d.id)}">Disponible hors connexion</button>`:''}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
+ v.innerHTML=`<div class="ew-screen-title"><div><small>${esc(a?.name||'Mon chantier')}</small><h1>${esc(c.name)}</h1></div><button class="secondary" id="siteBack">Retour au chantier</button></div><section class="card" data-open-cabinet="${esc(c.id)}"><h2>Schémas</h2>${a?affairActions(a):''}${c.public_token?'<button type="button" class="secondary" id="siteQr">Voir le QR code</button>':''}${docs.map(d=>`<div class="item"><strong>${esc(d.filename)}</strong><p>Rév. ${esc(String(d.revision).toUpperCase())} · ${d.status==='published'?'En vigueur':'Ancienne révision'}</p><div class="toolbar"><button class="secondary" data-site-view="${esc(d.id)}">Consulter</button>${!d.catalogueOnly&&hasPermission('annotate')?`<button data-site-edit="${esc(d.id)}">Modifier le schéma</button><button class="secondary" data-site-annotation="${esc(d.id)}">Commentaire de folio</button>`:''}${!d.catalogueOnly&&personalDevice?`<button class="secondary" data-site-offline="${esc(d.id)}">Disponible hors connexion</button>`:''}</div></div>`).join('')||'<p>Documentation en préparation.</p>'}</section>`;
  $('#siteBack',v).onclick=()=>a?openAffair(a.id):render();
  $('#siteQr',v)?.addEventListener('click',()=>{
   const dialog=modal(`<h2>QR code · ${esc(c.name)}</h2><div class="qrwrap"></div><label>Lien du QR code <input readonly></label>`);
@@ -1009,7 +1038,7 @@ function annotationFilters(rows,filter){
 }
 function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogueOnly)return renderSiteCabinet();tab='folders';render();const c=cabinetById(selectedCabinet);if(!c)return;const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),docs=orderedDocuments(data.documents.filter(x=>x.cabinet_id===c.id)),siblings=data.cabinets.filter(x=>x.affair_id===c.affair_id),container=$('#view');
  const nameOfStatus=s=>({published:'publié',archived:'archivé',draft:'brouillon',trashed:'corbeille'}[s]||s);
- container.innerHTML=`<div class="ew-breadcrumb"><button id="back" aria-label="Retour aux dossiers">${ewIcon('home',17)}</button><span>${esc(cl?.name||'Client')}</span>${ewIcon('chevron',14)}<span>${esc(a?.year||'')}</span>${ewIcon('chevron',14)}<span>${esc(a?.name||'Affaire')}</span>${ewIcon('chevron',14)}<strong>${esc(c.name)}</strong></div>
+ container.innerHTML=`<div class="ew-breadcrumb" data-open-cabinet="${esc(c.id)}"><button id="back" aria-label="Retour aux dossiers">${ewIcon('home',17)}</button><span>${esc(cl?.name||'Client')}</span>${ewIcon('chevron',14)}<span>${esc(a?.year||'')}</span>${ewIcon('chevron',14)}<span>${esc(a?.name||'Affaire')}</span>${ewIcon('chevron',14)}<strong>${esc(c.name)}</strong></div>
  <div class="ew-cab-identity"><span class="ew-cab-avatar">${ewIcon('cabinet',44)}</span><span><h1>${esc(c.name)}</h1><p>Armoire électrique</p><small>Projet : ${esc(a?.name)} · Année : ${esc(a?.year)} · Client : ${esc(cl?.name)}</small><p>Référent · ${esc(data.profiles.find(p=>p.id===a?.referent_id&&p.active)?.full_name||'À affecter')}</p>${a&&isManager()?'<div class="toolbar"><button class="secondary" id="assignReferent">Affecter le référent</button><button class="secondary" id="cabinetOptions">Options</button></div>':''}</span></div>
  <section class="card" aria-label="Armoires de cette affaire"><h2>Armoires de cette affaire (${siblings.length})</h2><div class="toolbar">${siblings.map(item=>`<button type="button" class="secondary" data-affair-cabinet="${esc(item.id)}" ${item.id===c.id?'disabled aria-current="true"':''}>${esc(item.name)}</button>`).join('')}</div>${a&&isCreator()?'<div class="toolbar"><button type="button" id="addAffairCabinet">+ Ajouter une armoire à cette affaire</button></div>':''}</section>
  ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button type="button" id="openLabel">${ewIcon('qr',27)}<strong>Étiquette QR</strong><span>Aperçu et export</span></button></div></section>
@@ -1047,8 +1076,8 @@ function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogu
  };
  $('#seeAnnotations').onclick=()=>{tab='annotations';render()};$('#seeReports').onclick=()=>{tab='reports';render()};
  bindAffairActions(container);
- $('#cDocs').innerHTML=docs.map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',31)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">Rév. ${esc(String(d.revision||'').toUpperCase())} · ${fmt(d.created_at)}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${nameOfStatus(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${isManager()&&d.status==='draft'?`<button data-publish="${d.id}">Publier</button>`:''}${isManager()?`<button class="secondary" data-trash="${d.id}">Supprimer</button>`:''}</div></div></div>`).join('')||'<p class="ew-empty">Aucun PDF pour le moment. Le QR code fonctionne déjà.</p>';
- $$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));$$('[data-publish]').forEach(b=>b.onclick=()=>publishDocument(b.dataset.publish));$$('[data-trash]').forEach(b=>b.onclick=()=>{const doc=docs.find(d=>d.id===b.dataset.trash);if(doc)changeTrash('document',doc.id,doc.filename,true,renderCabinet)})}
+ $('#cDocs').innerHTML=docs.map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',31)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">Rév. ${esc(String(d.revision||'').toUpperCase())} · ${fmt(d.created_at)}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${nameOfStatus(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}${isManager()?`<button class="secondary" data-trash="${d.id}">Supprimer</button>`:''}</div></div></div>`).join('')||'<p class="ew-empty">Aucun PDF pour le moment. Le QR code fonctionne déjà.</p>';
+ $$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));bindPublishButtons(container);$$('[data-trash]').forEach(b=>b.onclick=()=>{const doc=docs.find(d=>d.id===b.dataset.trash);if(doc)changeTrash('document',doc.id,doc.filename,true,renderCabinet)})}
 function assignReferent(affair){
  const choices=data.profiles.filter(p=>p.active&&p.role==='referent');
  if(!choices.length){alertBox('Aucun compte référent actif. Créez le compte du référent avant de l’affecter.',true);return}
@@ -1076,7 +1105,7 @@ function openAddCabinet(a){
   }catch(err){message.textContent=err.message;message.hidden=false}finally{saving=false;button.disabled=false}
  };
 }
-function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOCUMENTS</small><h1>Bibliothèque des schémas</h1><p>${data.documents.length} PDF enregistrés</p></div></div><div class="ew-doc-list">${orderedDocuments(data.documents).map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',28)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">${esc(cabinetName(d.cabinet_id))} · Rév. ${esc(String(d.revision||'').toUpperCase())}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${esc(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button></div></div></div>`).join('')||'<p class="ew-empty">Aucun document disponible.</p>'}</div>`;$$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf))}
+function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOCUMENTS</small><h1>Bibliothèque des schémas</h1><p>${data.documents.length} PDF enregistrés</p></div></div><div class="ew-doc-list">${orderedDocuments(data.documents).map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',28)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">${esc(cabinetName(d.cabinet_id))} · Rév. ${esc(String(d.revision||'').toUpperCase())}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${esc(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}</div></div></div>`).join('')||'<p class="ew-empty">Aucun document disponible.</p>'}</div>`;$$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));bindPublishButtons(v)}
 function isDrawing(annotation){return String(annotation?.content||'').startsWith('EW_DRAW_V1:')}
 async function openCorrections(id,page){const d=documentById(id);if(!d)return;rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{
  if(d.catalogueOnly){
@@ -1260,11 +1289,12 @@ function openAccountForm(person){
 
 function openUpload(c){if(!hasPermission('upload'))return;const m=modal(`<h2>Importer un PDF — ${esc(c.name)}</h2><p class="warning">Le document sera un brouillon, invisible des clients jusqu'à publication.</p><form id="uploadForm"><label>Fichier PDF (max 50 Mo)</label><input type="file" accept="application/pdf,.pdf" id="file" required><label>Révision</label><input id="rev" value="A" required><button id="sendFile">Importer</button></form>`);$('#uploadForm',m).onsubmit=async e=>{e.preventDefault();const file=$('#file',m).files[0];if(!file||file.type!=='application/pdf'||file.size>52428800)return alert('Choisissez un fichier PDF de 50 Mo maximum.');try{$('#sendFile',m).disabled=true;const path=`${c.id}/${uuid()}.pdf`;const up=await sb.storage.from('plans-drafts').upload(path,file,{contentType:'application/pdf'});if(up.error)throw up.error;await add('documents',{cabinet_id:c.id,revision:$('#rev',m).value.trim(),filename:file.name,storage_path:path,uploader_id:currentUser.id,status:'draft'});m.remove();await refresh();selectedCabinet=c.id;renderCabinet();alertBox('PDF brouillon importé. Publication requise.')}catch(e){error(e);$('#sendFile',m).disabled=false}}}
 async function docUrl(d){if(roleContext)return previewPdfUrl(d);if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
-async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a><button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
- $('#editDrawing',m).onclick=async e=>{
+async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
+ const editButton=$('#editDrawing',m);
+ if(editButton)editButton.onclick=async e=>{
   const button=e.currentTarget;button.disabled=true;
   try{await window.EW_OFFLINE.onlineEditor(d,()=>{if(navigator.onLine&&m.isConnected)drawNotes(d,m)})}catch(err){error(err)}finally{button.disabled=false}
- };if($('#sendCorrections',m))$('#sendCorrections',m).onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{alertBox(await submitCorrectionRequest(d))}catch(err){error(err)}finally{button.disabled=false}};if($('#newAnnotation',m))$('#newAnnotation',m).onclick=()=>openAnnotation(d,m);if($('#newReport',m))$('#newReport',m).onclick=()=>openReport(d,m);$('#exportNotes',m).onclick=e=>exportAnnotated(e.currentTarget,d);drawNotes(d,m);
+ };bindPublishButtons(m);if($('#sendCorrections',m))$('#sendCorrections',m).onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{alertBox(await submitCorrectionRequest(d))}catch(err){error(err)}finally{button.disabled=false}};if($('#newAnnotation',m))$('#newAnnotation',m).onclick=()=>openAnnotation(d,m);if($('#newReport',m))$('#newReport',m).onclick=()=>openReport(d,m);if(!reviewOnly){$('#exportNotes',m).onclick=e=>exportAnnotated(e.currentTarget,d);drawNotes(d,m)}
  if($('#downloadOffline',m))$('#downloadOffline',m).onclick=e=>downloadOffline(e.currentTarget,d);
  if($('#trashOpenDocument',m))$('#trashOpenDocument',m).onclick=()=>changeTrash('document',d.id,d.filename,true,()=>m.remove());
  }catch(e){error(e)}}
@@ -1317,7 +1347,46 @@ function openAnnotation(d,parent,page=1,maxPage){
  };
 }
 function openReport(d,parent,annotation=null){if(!hasPermission('send'))return;const affair=affairById(cabinetById(d.cabinet_id)?.affair_id),m=modal(`<h2>Signaler un problème</h2><form id="reportForm"><label>Titre</label><input id="reportTitle" required value="${esc(isDrawing(annotation)?'Corrections du schéma':annotation?'Annotation à traiter':'')}"><label>Description</label><textarea id="reportBody">${esc(isDrawing(annotation)?'':annotation?.content||'')}</textarea><label>Priorité</label><select id="priority"><option value="normal">Normale</option><option value="important">Importante</option><option value="urgent">Urgente</option></select><p class="muted small">Destinataire automatique : référent de l'affaire ${esc(affair?.name)}</p><button>Envoyer au référent</button></form>`);$('#reportForm',m).onsubmit=async e=>{e.preventDefault();try{await add('reports',{cabinet_id:d.cabinet_id,document_id:d.id,annotation_id:annotation?.id||null,author_id:currentUser.id,referent_id:affair?.referent_id||null,title:$('#reportTitle',m).value,body:$('#reportBody',m).value,priority:$('#priority',m).value});m.remove();await refresh();alertBox('Signalement créé dans le logiciel. E-mail et push à configurer séparément.')}catch(e){error(e)}}}
-async function publishDocument(id){const d=data.documents.find(x=>x.id===id);if(!d||!isManager())return;if(!confirm(`Publier officiellement « ${d.filename} » ?`))return;try{const src=await sb.storage.from('plans-drafts').download(d.storage_path);if(src.error)throw src.error;const target=`${d.cabinet_id}/${d.id}.pdf`;const up=await sb.storage.from('plans-public').upload(target,src.data,{contentType:'application/pdf',upsert:false});if(up.error)throw up.error;const r=await sb.rpc('publish_document',{p_id:d.id,p_public_path:target});if(r.error)throw r.error;await refresh();selectedCabinet=d.cabinet_id;renderCabinet();alertBox('Révision publiée. Accessible depuis le QR code.')}catch(e){error(e)}}
+function publishButton(d){
+ return canPublish()&&d.status==='draft'&&!d.catalogueOnly
+  ?`<button type="button" data-publish="${esc(d.id)}" ${roleContext?'disabled title="Disponible sur le compte réel"':''}>Publier</button>`:'';
+}
+function bindPublishButtons(container){
+ $$('[data-publish]',container).forEach(button=>button.onclick=()=>publishDocument(button,container));
+}
+const publishingDocuments=new Set();
+async function publishDocument(button,container){
+ const d=data.documents.find(row=>row.id===button.dataset.publish);
+ if(!canPublish()||roleContext||d?.status!=='draft'||publishingDocuments.has(d.id))return;
+ const owner=currentUser.id;
+ if(!confirm(`Publier officiellement « ${d.filename} » ?`))return;
+ publishingDocuments.add(d.id);
+ button.disabled=true;
+ button.textContent='Publication…';
+ try{
+  const src=await sb.storage.from('plans-drafts').download(d.storage_path);
+  if(src.error)throw src.error;
+  const target=`${d.cabinet_id}/${d.id}.pdf`;
+  const up=await sb.storage.from('plans-public').upload(target,src.data,{contentType:'application/pdf',upsert:false});
+  if(up.error&&Number(up.error.statusCode)!==409&&up.error.code!=='ResourceAlreadyExists')throw up.error;
+  const result=await sb.rpc('publish_document',{p_id:d.id,p_public_path:target});
+  if(result.error)throw result.error;
+  if(currentUser?.id!==owner)return;
+  if(!$('#view')?.contains(button))container.remove();
+  try{await loadAll()}catch(err){
+   console.error(err);
+   alertBox('Révision publiée. Rafraîchis pour afficher son nouveau statut.');
+   return;
+  }
+  selectedCabinet=d.cabinet_id;
+  renderCabinet();
+  alertBox('Révision publiée. Accessible depuis le QR code.');
+ }catch(err){error(err)}finally{
+  publishingDocuments.delete(d.id);
+  button.disabled=false;
+  button.textContent='Publier';
+ }
+}
 const recycleDay=24*60*60*1000;
 const trashLabels={account:'Compte',affair:'Affaire',cabinet:'Armoire',document:'Schéma'};
 async function changeTrash(kind,id,name,trash,onDone){

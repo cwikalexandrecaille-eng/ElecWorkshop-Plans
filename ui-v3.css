@@ -396,3 +396,7 @@ body .modal button{font-size:13px!important}
 @media(max-width:760px){
  #app .ew-app .ew-bottom-nav.ew-site-nav{grid-template-columns:repeat(4,minmax(0,1fr))!important}
 }
+
+@media(max-width:375px){
+ #app .ew-header-actions #ew-account{display:none!important}
+}
