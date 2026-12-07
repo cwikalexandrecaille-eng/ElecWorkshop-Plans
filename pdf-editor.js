@@ -268,7 +268,7 @@ function hit(o,x,y,w,h,zoom,ctx){
   return Math.hypot(x0-t*dx,y0-t*dy)<=tolerance+(o.width||.003)*w/2;
  });
 }
-async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
+async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,showFolioTools=true,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
 window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
@@ -430,8 +430,8 @@ function cancelFolio(){
 }
 folioAbort.onclick=cancelFolio;
 const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['Surligneur','highlight'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['→ Renvoi de folio','folio-arrow'],['+ Annotation','bubble'],['⌫ Gomme','erase'],['↶ Annuler','undo'],['↷ Rétablir','redo']];
-for(const [name,k]of choices){const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(busy)return;if(!folioForm.hidden)cancelFolio();if(k==='undo')return stepHistory(undoStack,redoStack,'Modification annulée.');if(k==='redo')return stepHistory(redoStack,undoStack,'Modification rétablie.');if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
-tools.append(addFolioButton);
+for(const [name,k]of choices){if(k==='folio-arrow'&&!showFolioTools)continue;const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(busy)return;if(!folioForm.hidden)cancelFolio();if(k==='undo')return stepHistory(undoStack,redoStack,'Modification annulée.');if(k==='redo')return stepHistory(redoStack,undoStack,'Modification rétablie.');if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
+if(showFolioTools)tools.append(addFolioButton);
 if(onSubmitCorrections&&!readOnly){
 const send=E('button','Envoyer au référent','secondary');send.type='button';tools.insertBefore(send,buttons.pen);
 send.onclick=async()=>{
@@ -443,7 +443,7 @@ try{setStatus(await onSubmitCorrections())}catch(e){setStatus(e.message,true)}fi
 const byId=id=>items.find(o=>o.id===id);
 const selected=()=>byId(selectedId);
 const members=()=>{const o=selected();return !o?[]:(o.grouped&&o.groupId)?items.filter(q=>q.groupId===o.groupId&&q.grouped):[o]};
-function refreshSelection(){const o=selected();actions.hidden=mode!=='select'||!o;editTextBtn.disabled=!o||!['text','bubble','folio-arrow'].includes(o.k);editTextBtn.textContent=o?.k==='folio-arrow'?'Modifier le renvoi':o?.k==='bubble'?'Modifier la bulle':'Modifier texte';if(o?.k==='text'){fontSize.value=String(clamp(Math.round((o.fontSize||.025)*Math.max(1,baseW)),MIN_TEXT_SIZE,MAX_TEXT_SIZE));fontDisplay.textContent=fontSize.value+' px';if(/^#[a-f\d]{6}$/i.test(o.color||''))color.value=o.color}groupBtn.disabled=!o||!o.groupId||o.grouped;splitBtn.disabled=!o||!o.groupId||!o.grouped;rotateBtn.disabled=growBtn.disabled=shrinkBtn.disabled=!o||o.k!=='symbol'}
+function refreshSelection(){const o=selected();actions.hidden=mode!=='select'||!o;editTextBtn.disabled=!o||!['text','bubble',...(showFolioTools?['folio-arrow']:[])].includes(o.k);editTextBtn.textContent=o?.k==='folio-arrow'?'Modifier le renvoi':o?.k==='bubble'?'Modifier la bulle':'Modifier texte';if(o?.k==='text'){fontSize.value=String(clamp(Math.round((o.fontSize||.025)*Math.max(1,baseW)),MIN_TEXT_SIZE,MAX_TEXT_SIZE));fontDisplay.textContent=fontSize.value+' px';if(/^#[a-f\d]{6}$/i.test(o.color||''))color.value=o.color}groupBtn.disabled=!o||!o.groupId||o.grouped;splitBtn.disabled=!o||!o.groupId||!o.grouped;rotateBtn.disabled=growBtn.disabled=shrinkBtn.disabled=!o||o.k!=='symbol'}
 function mutate(msg){commitChange(msg+' · Enregistrer pour conserver.')}
 function selectedText(){
  const object=selected();
@@ -455,7 +455,7 @@ color.onchange=()=>{
 };
 fontSize.oninput=()=>{const px=Number(fontSize.value);fontDisplay.textContent=px+' px';const o=selected();if(mode==='select'&&o?.k==='text'){o.fontSize=px/Math.max(1,baseW);paint()}};
 fontSize.onchange=()=>{if(mode==='select'&&selected()?.k==='text')mutate('Taille du texte modifiée')};
-editTextBtn.onclick=()=>{const o=selected();if(o&&['text','bubble','folio-arrow'].includes(o.k))editText(null,o)};
+editTextBtn.onclick=()=>{const o=selected();if(o&&!editTextBtn.disabled)editText(null,o)};
 groupBtn.onclick=()=>{const o=selected();if(!o?.groupId)return;items.filter(q=>q.groupId===o.groupId).forEach(q=>q.grouped=true);mutate('Regroupé')};
 splitBtn.onclick=()=>{const o=selected();if(!o?.groupId)return;items.filter(q=>q.groupId===o.groupId).forEach(q=>q.grouped=false);mutate('Dissocié')};
 rotateBtn.onclick=()=>{const o=selected();if(!o||o.k!=='symbol')return;o.rotation=((o.rotation||0)+90)%360;mutate('Rotation effectuée')};

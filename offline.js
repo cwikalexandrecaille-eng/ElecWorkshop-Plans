@@ -279,6 +279,7 @@
       initialPage,
       initialVisibility,
       readOnly: readOnly || !options.canAnnotate(),
+      showFolioTools: options.showFolioTools?.(),
       manageSymbols: options.canManageSymbols?.() ? options.manageSymbols : undefined,
       onClose: afterClose,
       saveAnnotations: async (page, visibility, content, rows) => {
@@ -624,6 +625,7 @@
           ? async () => editorState(await getRecord(document))
           : undefined,
       readOnly: readOnly || !options.canAnnotate(),
+      showFolioTools: options.showFolioTools?.(),
       manageSymbols: options.canManageSymbols?.() ? async () => {
         const rows = await options.manageSymbols();
         await keepCatalog(rows);
