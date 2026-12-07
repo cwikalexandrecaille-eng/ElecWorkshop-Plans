@@ -83,6 +83,7 @@ function hasPermission(key,person=profile){
 }
 function isLimited(person=profile){return !!person&&!isManager(person)&&Array.isArray(person.allowed_affair_ids)}
 function isSiteView(){return profile?.role==='terrain'&&isLimited()}
+function hasMySites(){return profile?.active&&Object.hasOwn(roleNames,profile.role)}
 function canAccessDocument(doc){
  if(!isLimited())return true;
  const affair=doc.affair_id||data.cabinets.find(c=>c.id===doc.cabinet_id)?.affair_id;
@@ -118,12 +119,69 @@ function buttonEvents(obj){Object.keys(obj).forEach(k=>$$(`[data-action="${k}"]`
 function appLink(key,value){const url=new URL('./',location.href);url.searchParams.set(key,value);return url.href}
 function publicUrl(c){return appLink('qr',c.public_token)}
 function isUuid(value){return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value||'')}
-function standalone(){return window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}
-function openCabinet(c){selectedCabinet=c.id;renderCabinet()}
+let activeSitesOwner=null,activeSites=new Map(),activeSitesUnavailable=false;
+const pendingSiteAdds=new Map();
+async function loadMySites(){
+ const owner=currentUser?.id;
+ if(!owner||!hasMySites()||roleContext)return;
+ if(activeSitesOwner!==owner){activeSitesOwner=owner;activeSites=new Map();activeSitesUnavailable=false}
+ try{
+  await Promise.all([...pendingSiteAdds].filter(([key])=>key.startsWith(owner+':')).map(([,write])=>write));
+  const result=await sb.from('my_active_affairs').select('affair_id,added_at').eq('user_id',owner);
+  if(result.error)throw result.error;
+  if(currentUser?.id===owner){
+   activeSites=new Map((result.data||[]).map(row=>[row.affair_id,row.added_at]));
+   activeSitesUnavailable=false;
+  }
+ }catch{
+  if(currentUser?.id===owner)activeSitesUnavailable=true;
+ }
+}
+function rememberAffair(id){
+ const owner=currentUser?.id;
+ if(roleContext||!owner||!hasMySites()||!affairById(id)||!navigator.onLine)return;
+ if(activeSitesOwner!==owner){activeSitesOwner=owner;activeSites=new Map();activeSitesUnavailable=false}
+ if(activeSites.has(id))return;
+ const mark=new Date().toISOString();
+ activeSites.set(id,mark);
+ const key=owner+':'+id;
+ const write=Promise.resolve(sb.from('my_active_affairs').insert({user_id:owner,affair_id:id}))
+  .then(result=>{if(result.error&&result.error.code!=='23505')throw result.error})
+  .catch(()=>{
+   if(currentUser?.id===owner&&activeSites.get(id)===mark){
+    activeSites.delete(id);
+    if($('#myActiveSites[data-personal-sites]'))renderMySites();
+    alertBox('Ce chantier n’a pas pu être ajouté à ta liste.',true);
+   }
+  }).finally(()=>pendingSiteAdds.delete(key));
+ pendingSiteAdds.set(key,write);
+}
+async function removeMySite(id,button){
+ const owner=currentUser?.id;
+ if(!owner||!hasMySites()||roleContext)return;
+ button.disabled=true;
+ try{
+  await pendingSiteAdds.get(owner+':'+id);
+  if(currentUser?.id!==owner)return;
+  const result=await sb.from('my_active_affairs').delete().eq('user_id',owner).eq('affair_id',id);
+  if(result.error)throw result.error;
+  if(currentUser?.id!==owner)return;
+  activeSites.delete(id);
+  const url=new URL(location.href),qr=url.searchParams.get('qr'),doc=url.searchParams.get('document');
+  const docCabinet=cabinetById(data.documents.find(d=>d.id===doc)?.cabinet_id);
+  if(url.searchParams.get('chantier')===id)url.searchParams.delete('chantier');
+  if(qr&&data.cabinets.some(c=>c.affair_id===id&&c.public_token===qr))url.searchParams.delete('qr');
+  if(docCabinet?.affair_id===id)url.searchParams.delete('document');
+  if(url.href!==location.href)history.replaceState(history.state,'',url);
+  if($('#myActiveSites[data-personal-sites]'))renderMySites();
+  alertBox('Chantier retiré de ta liste.');
+ }catch(err){error(err)}finally{button.disabled=false}
+}
+function openCabinet(c){rememberAffair(c.affair_id);selectedCabinet=c.id;renderCabinet()}
 function openAffair(id){
  const affair=affairById(id);
  if(!affair){render();alertBox('Ce chantier est indisponible pour ton compte.',true);return}
- tab='home';render();renderSiteHome(id);
+ rememberAffair(id);tab='home';render();renderSiteHome(id);
 }
 function showLink(id){
  const url=appLink('chantier',id);
@@ -144,7 +202,7 @@ async function publicPage(token){sessionBar.innerHTML='';main('<section class="c
  const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWorkshop Plans</p></section><div style="text-align:center"><button data-action="login" class="secondary">Accès professionnel</button></div>`);
  $('#publicDocs').innerHTML=docs.length?docs.map((d,index)=>`<div class="item"><button type="button" data-public-pdf="${index}">Consulter ${esc(d.name)} — Rév. ${esc(d.revision)}</button><a class="btn secondary" target="_blank" rel="noopener" href="${esc(publicPdfUrl(d.path))}">Ouvrir / télécharger le PDF original</a></div>`).join(''):`<div class="empty"><h2>Documentation en préparation…</h2><p>La documentation de cette armoire n’est pas encore disponible à la consultation.</p><p>Nous vous invitons à réessayer ultérieurement.</p><p>Merci de votre compréhension.</p></div>`;
  $$('[data-public-pdf]').forEach(button=>button.onclick=async()=>{const d=docs[Number(button.dataset.publicPdf)];if(!d)return;button.disabled=true;try{await window.EW_PDF_EDITOR.open({document:{filename:d.name,revision:d.revision},user:{id:null},docUrl:async()=>publicPdfUrl(d.path),readOnly:true,annotationRows:[],catalogRows:[]})}catch(err){error(err)}finally{button.disabled=false}});
- buttonEvents({login:()=>{history.replaceState(null,'',location.pathname);if(currentUser)render();else showLogin()}})
+ buttonEvents({login:()=>{if(currentUser)render();else showLogin()}})
  }catch(e){main('<section class="card error">Documentation indisponible. Vérifie la connexion et réessaie.</section>');error(e)}}
 function showLogin(){sessionBar.innerHTML='';if(!sb){main('<section class="card error">Connexion à la base indisponible.</section>');return}
  main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWorkshop <span>Plans</span></strong></div><div class="ew-login-intro"><h1>Bienvenue</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWorkshop Plans</p></section></div>`);
@@ -226,6 +284,7 @@ async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&
  if(personalDevice)recordActivity();
  if(!activityWasSet){['click','keydown','touchstart','pointermove','scroll'].forEach(ev=>window.addEventListener(ev,handleActivity,{passive:true}));activityWasSet=true}
  await loadAll();
+ await loadMySites();
  try{await window.EW_OFFLINE?.remember({...profile,offline_cabinet_ids:data.cabinets.map(c=>c.id)})}catch(err){console.error('Stockage hors connexion indisponible',err)}
  window.EW_OFFLINE?.syncAll().catch(err=>console.error(err));
  window.EW_PUSH?.sync().catch(err=>console.error(err));
@@ -262,7 +321,7 @@ async function loadAll(){let tables=['clients','end_clients','affairs','cabinets
 }
 async function refresh(){await loadAll();render()}
 function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
- const nav=isSiteView()?[['home','cabinet','Mon chantier'],['documents','file','Schémas'],['annotations','pen','Mes corrections'],['notifications','bell','Notifications'],['account','user','Compte']]:[['home','home','Accueil'],['folders','folder','Dossiers'],['documents','file','Documents'],['annotations','pen','Annotations'],['account','user','Compte']];
+ const nav=isSiteView()?[['home','cabinet','Mes chantiers'],['documents','file','Schémas'],['annotations','pen','Mes corrections'],['notifications','bell','Notifications'],['account','user','Compte']]:[['home','home',hasMySites()?'Mes chantiers':'Accueil'],['folders','folder','Dossiers'],['documents','file','Documents'],['annotations','pen','Annotations'],['account','user','Compte']];
  const extra=isSiteView()?[]:[['reports','message','Signalements'],['notifications','bell','Notifications'],['backup','database','Sauvegardes'],...(canManageAccounts()?[['accounts','users','Utilisateurs']]:[])];
  if(isSiteView()&&!nav.some(item=>item[0]===tab)&&tab!=='offline')tab='home';
  const tabs=[...nav,...extra],selected=tabs.find(x=>x[0]===tab)||nav[0],notifCount=data.notifications.filter(n=>n.recipient_id===currentUser.id&&!n.is_read&&!notificationTreated(n)).length;
@@ -270,7 +329,7 @@ function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  $$('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
  $('#ew-search-open').onclick=openSearch;$('#ew-scan').onclick=openScanner;
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
- const pages={home:isSiteView()?renderSiteHome:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
+ const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
 function profileViewRows(person){
  const scoped=isLimited(person);
@@ -416,9 +475,43 @@ function initRoleView(){
  }
  window.parent.postMessage({type:'ew-view-ready',nonce:viewNonce},location.origin);
 }
+function renderMySites(showAll=false){
+ const view=$('#view');
+ const affairs=(showAll||roleContext?data.affairs:data.affairs.filter(a=>activeSites.has(a.id))).slice();
+ if(showAll||roleContext)affairs.sort((a,b)=>a.name.localeCompare(b.name,'fr'));
+ else affairs.sort((a,b)=>String(activeSites.get(b.id)).localeCompare(String(activeSites.get(a.id))));
+ view.innerHTML=`<div class="ew-screen-title"><div><h1>${showAll?'Tous les chantiers':'Mes chantiers'}</h1></div>
+  ${showAll?'<button type="button" class="secondary" id="backMySites">Mes chantiers</button>':''}</div>
+  <div class="toolbar ew-my-sites-toolbar">
+   <button type="button" class="secondary" id="findMySite">${ewIcon('search',18)} Rechercher</button>
+   <button type="button" class="secondary" id="scanMySite">${ewIcon('scan',18)} Scanner un QR</button>
+   ${showAll?'':'<button type="button" class="secondary" id="listAllSites">Tous les chantiers</button>'}
+  </div>
+  ${!showAll&&!roleContext&&activeSitesUnavailable?'<p role="status">Liste personnelle indisponible. <button type="button" class="secondary" id="retryMySites">Réessayer</button></p>':''}
+  <div class="ew-list ew-my-sites" id="myActiveSites" ${showAll?'':'data-personal-sites'}>${affairs.map(a=>`<div class="ew-my-site">
+    <button type="button" class="ew-recent" data-my-site="${esc(a.id)}">${ewIcon('folder',20)}
+     <span class="ew-recent-main"><strong>${esc(a.name)}</strong><small>${esc([data.clients.find(c=>c.id===a.client_id)?.name,a.year].filter(Boolean).join(' · '))}</small></span>
+     ${ewIcon('chevron',17)}
+    </button>
+    ${!showAll&&!roleContext?`<button type="button" class="secondary ew-my-site-remove" data-remove-my-site="${esc(a.id)}" aria-label="Retirer ${esc(a.name)} de mes chantiers" title="Fin de chantier">×</button>`:''}
+   </div>`).join('')||`<p class="ew-empty">${showAll?'Aucun chantier disponible.':'Aucun chantier en cours. Ouvre un chantier par QR, recherche ou lien pour l’ajouter ici.'}</p>`}</div>`;
+ $('#retryMySites',view)?.addEventListener('click',async event=>{
+  const button=event.currentTarget;
+  button.disabled=true;
+  await loadMySites();
+  if(button.isConnected)renderMySites();
+ });
+ $('#findMySite',view).onclick=openSearch;
+ $('#scanMySite',view).onclick=openScanner;
+ $('#listAllSites',view)?.addEventListener('click',()=>renderMySites(true));
+ $('#backMySites',view)?.addEventListener('click',()=>renderMySites());
+ $$('[data-my-site]',view).forEach(button=>button.onclick=()=>openAffair(button.dataset.mySite));
+ $$('[data-remove-my-site]',view).forEach(button=>button.onclick=()=>removeMySite(button.dataset.removeMySite,button));
+}
 function renderSiteHome(affairId){
  const v=$('#view');
- v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE CHANTIER</small><h1>${data.affairs.length>1?'Mes chantiers':'Mon chantier'}</h1></div></div>${data.affairs.filter(a=>!affairId||a.id===affairId).map(a=>`<section class="card"><h2>${esc(a.name)}</h2><p class="muted">${esc(data.clients.find(c=>c.id===a.client_id)?.name||'')}</p>${affairActions(a)}<div class="ew-list">${data.cabinets.filter(c=>c.affair_id===a.id).map(c=>`<button class="ew-recent" data-site-cabinet="${esc(c.id)}"><span class="ew-recent-icon">${ewIcon('cabinet',26)}</span><span class="ew-recent-main"><strong>${esc(c.name)}</strong><span>${data.documents.filter(d=>d.cabinet_id===c.id).length} schéma(s)</span></span>${ewIcon('chevron',20)}</button>`).join('')||'<p>Aucune armoire disponible pour le moment.</p>'}</div></section>`).join('')||'<section class="card"><h2>Aucun chantier attribué</h2><p>Votre responsable doit vous attribuer une affaire pour afficher ses schémas.</p></section>'}`;
+ v.innerHTML=`<div class="ew-screen-title"><div><h1>Chantier</h1></div>${hasMySites()?'<button type="button" class="secondary" id="backMySites">Mes chantiers</button>':''}</div>${data.affairs.filter(a=>!affairId||a.id===affairId).map(a=>`<section class="card"><h2>${esc(a.name)}</h2><p class="muted">${esc(data.clients.find(c=>c.id===a.client_id)?.name||'')}</p>${affairActions(a)}<div class="ew-list">${data.cabinets.filter(c=>c.affair_id===a.id).map(c=>`<button class="ew-recent" data-site-cabinet="${esc(c.id)}"><span class="ew-recent-icon">${ewIcon('cabinet',26)}</span><span class="ew-recent-main"><strong>${esc(c.name)}</strong><span>${data.documents.filter(d=>d.cabinet_id===c.id).length} schéma(s)</span></span>${ewIcon('chevron',20)}</button>`).join('')||'<p>Aucune armoire disponible pour le moment.</p>'}</div></section>`).join('')||'<section class="card"><h2>Aucun chantier attribué</h2><p>Votre responsable doit vous attribuer une affaire pour afficher ses schémas.</p></section>'}`;
+ $('#backMySites',v)?.addEventListener('click',()=>renderMySites());
  bindAffairActions(v);
  $$('[data-site-cabinet]',v).forEach(b=>b.onclick=()=>{const cabinet=cabinetById(b.dataset.siteCabinet);if(cabinet)openCabinet(cabinet)});
 }
@@ -933,7 +1026,7 @@ function openAddCabinet(a){
 }
 function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOCUMENTS</small><h1>Bibliothèque des schémas</h1><p>${data.documents.length} PDF enregistrés</p></div></div><div class="ew-doc-list">${orderedDocuments(data.documents).map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',28)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">${esc(cabinetName(d.cabinet_id))} · Rév. ${esc(String(d.revision||'').toUpperCase())}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${esc(d.status)}</span><div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button></div></div></div>`).join('')||'<p class="ew-empty">Aucun document disponible.</p>'}</div>`;$$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf))}
 function isDrawing(annotation){return String(annotation?.content||'').startsWith('EW_DRAW_V1:')}
-async function openCorrections(id,page){const d=data.documents.find(x=>x.id===id);if(!d)return;try{await window.EW_OFFLINE.onlineEditor(d,undefined,{readOnly:true,initialPage:page})}catch(err){error(err)}}
+async function openCorrections(id,page){const d=data.documents.find(x=>x.id===id);if(!d)return;rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{await window.EW_OFFLINE.onlineEditor(d,undefined,{readOnly:true,initialPage:page})}catch(err){error(err)}}
 const openAnnotationPlans=new Set();
 function renderAnnotations(filter='open'){
  const view=$('#view');
@@ -1110,7 +1203,7 @@ function openAccountForm(person){
 
 function openUpload(c){if(!hasPermission('upload'))return;const m=modal(`<h2>Importer un PDF — ${esc(c.name)}</h2><p class="warning">Le document sera un brouillon, invisible des clients jusqu'à publication.</p><form id="uploadForm"><label>Fichier PDF (max 50 Mo)</label><input type="file" accept="application/pdf,.pdf" id="file" required><label>Révision</label><input id="rev" value="A" required><button id="sendFile">Importer</button></form>`);$('#uploadForm',m).onsubmit=async e=>{e.preventDefault();const file=$('#file',m).files[0];if(!file||file.type!=='application/pdf'||file.size>52428800)return alert('Choisissez un fichier PDF de 50 Mo maximum.');try{$('#sendFile',m).disabled=true;const path=`${c.id}/${uuid()}.pdf`;const up=await sb.storage.from('plans-drafts').upload(path,file,{contentType:'application/pdf'});if(up.error)throw up.error;await add('documents',{cabinet_id:c.id,revision:$('#rev',m).value.trim(),filename:file.name,storage_path:path,uploader_id:currentUser.id,status:'draft'});m.remove();await refresh();selectedCabinet=c.id;renderCabinet();alertBox('PDF brouillon importé. Publication requise.')}catch(e){error(e);$('#sendFile',m).disabled=false}}}
 async function docUrl(d){if(roleContext)return previewPdfUrl(d);if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
-async function openDocument(id){const d=data.documents.find(x=>x.id===id);if(!d)return;try{const url=await docUrl(d),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a><button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
+async function openDocument(id){const d=data.documents.find(x=>x.id===id);if(!d)return;rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a><button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${personalDevice?'<button type="button" class="secondary" id="downloadOffline">Disponible hors connexion</button>':''}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
  $('#editDrawing',m).onclick=async e=>{
   const button=e.currentTarget;button.disabled=true;
   try{await window.EW_OFFLINE.onlineEditor(d,()=>{if(navigator.onLine&&m.isConnected)drawNotes(d,m)})}catch(err){error(err)}finally{button.disabled=false}
@@ -1610,7 +1703,7 @@ async function init(){if(!sb){main('<section class="card"><h1>Configuration requ
  if(roleContext){initRoleView();return}
  window.addEventListener('ew-offline-change',updateOfflineScreen);
  if(!roleContext)window.EW_PUSH?.init({client:sb,getUser:()=>currentUser,isPersonal:()=>personalDevice});
- const token=new URL(location.href).searchParams.get('qr');if(token&&!standalone()){await publicPage(token);return}
+ const token=new URL(location.href).searchParams.get('qr');
  if(!navigator.onLine){
   if(!await offlineStart()){if(token)await publicPage(token);else showLogin()}
  }else{

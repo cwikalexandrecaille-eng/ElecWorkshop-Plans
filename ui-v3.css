@@ -386,3 +386,9 @@ body .modal button{font-size:13px!important}
 .ew-annotation-page-head{flex-wrap:wrap}
 .ew-annotation-page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 #app .ew-annotation-page-actions .danger{color:#8e2929!important;background:#fff0ef!important;border-color:#efcfcc!important}
+
+.ew-my-sites-toolbar button{min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.ew-my-site{display:flex;align-items:center;border-bottom:1px solid #e6edf2}
+.ew-my-site:last-child{border-bottom:0}
+#app .ew-my-site .ew-recent{flex:1;min-width:0;border-bottom:0!important}
+#app .ew-my-site .ew-my-site-remove{width:44px;min-height:44px;flex:none;margin:0 6px;padding:0!important;font-size:23px!important}
