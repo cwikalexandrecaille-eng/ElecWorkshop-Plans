@@ -89,12 +89,12 @@ async function preparePhoto(file){
 }
 function draw(ctx,list,w,h,photos){for(const o of list){ctx.save();ctx.lineJoin=ctx.lineCap='round';if(o.k==='white'){ctx.fillStyle='#fff';ctx.fillRect(Math.min(o.x,o.x2)*w,Math.min(o.y,o.y2)*h,Math.abs(o.x2-o.x)*w,Math.abs(o.y2-o.y)*h)}else if(o.k==='text'){ctx.fillStyle=o.color||'#30343a';setTextFont(ctx,textSize(o,w));ctx.translate(o.x*w,o.y*h);ctx.rotate(textAngle(o));ctx.fillText(o.text||'',0,0)}else if(o.k==='photo'){const image=photos?.get(o.source)?.image;if(image)ctx.drawImage(image,(o.x-o.w/2)*w,(o.y-o.h/2)*h,o.w*w,o.h*h)}else if(o.k==='folio-arrow'){drawArrow(ctx,o,w,h)}else if(o.k==='bubble'){drawBubble(ctx,o,w,h)}else if(o.k==='symbol'){renderSym(ctx,o,w,h)}else{ctx.strokeStyle=o.color||'#333';ctx.lineWidth=Math.max(1,w*(o.width||.003));if(o.k==='highlight'){ctx.globalAlpha=.35;ctx.strokeStyle=o.color||'#efc400'}ctx.beginPath();if(o.k==='pen'||o.k==='highlight'){(o.pts||[]).forEach((p,i)=>i?ctx.lineTo(p[0]*w,p[1]*h):ctx.moveTo(p[0]*w,p[1]*h))}else{ctx.moveTo(o.x*w,o.y*h);ctx.lineTo(o.x2*w,o.y2*h)}ctx.stroke()}ctx.restore()}}
 
-function bubbleBox(ctx,o,w,h){
- const size=Math.max(9,w*.032),step=size*1.25,pad=size*.55,limit=Math.max(size*6,w*.34);
- const ax=clamp(o.x)*w,ay=clamp(o.y)*h,lines=[];
+function bubbleBaseSize(width){return Math.max(9,width*.032)}
+function layoutBubbleText(ctx,text,w,size,scale){
+ const step=size*1.25,pad=size*.55,limit=Math.min(w*.66,Math.max(size*6,w*.34*scale)),lines=[];
  ctx.font='600 '+size+'px sans-serif';
  let line='';
- for(const word of String(o.text||'').trim().split(/\s+/)){
+ for(const word of String(text||'').trim().split(/\s+/)){
   for(const char of (line?' ':'')+word){
    if(line&&ctx.measureText(line+char).width>limit){
     const space=line.lastIndexOf(' ');
@@ -105,17 +105,31 @@ function bubbleBox(ctx,o,w,h){
   }
  }
  if(line.trim())lines.push(line.trim());
- const width=Math.max(size*2,...lines.map(text=>ctx.measureText(text).width))+pad*2;
- const height=lines.length*step+pad*2,offset=size*.85;
- const x=clamp(ax+offset,2,Math.max(2,w-width-2));
- const y=clamp(ay-height-offset,2,Math.max(2,h-height-2));
- return {ax,ay,x,y,width,height,lines,step,pad,size};
+ const width=Math.max(size*2,...lines.map(value=>ctx.measureText(value).width))+pad*2;
+ return {width,height:lines.length*step+pad*2,lines,step,pad};
+}
+function bubbleBox(ctx,o,w,h){
+ const baseSize=bubbleBaseSize(w),scale=clamp(o.bubbleScale||1,.65,1.7);
+ const ax=clamp(o.x)*w,ay=clamp(o.y)*h;
+ let size=baseSize*scale,layout=layoutBubbleText(ctx,o.text,w,size,scale);
+ while(layout.height>h-4&&size>5){
+  size=Math.max(5,size*.85);layout=layoutBubbleText(ctx,o.text,w,size,scale);
+ }
+ const {width,height,lines,step,pad}=layout;
+ const offset=Number.isFinite(o.leaderLength)?clamp(o.leaderLength,0,.24)*w:baseSize*.85;
+ const adjusted=o.leaderLength!=null||scale!==1;
+ const left=adjusted&&ax+offset+width>w-2&&ax> w-ax;
+ const below=adjusted&&ay-height-offset<2&&ay<h-ay;
+ const x=clamp(left?ax-width-offset:ax+offset,2,Math.max(2,w-width-2));
+ const y=clamp(below?ay+offset:ay-height-offset,2,Math.max(2,h-height-2));
+ const endX=clamp(ax,x+pad,x+width-pad),endY=clamp(ay,y+pad,y+height-pad);
+ return {ax,ay,x,y,width,height,lines,step,pad,baseSize,endX,endY};
 }
 function drawBubble(ctx,o,w,h){
- const {ax,ay,x,y,width,height,lines,step,pad,size}=bubbleBox(ctx,o,w,h);
- ctx.strokeStyle='#815914';ctx.fillStyle='#fff4cf';ctx.lineWidth=Math.max(1,size*.08);
- ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(clamp(ax,x+pad,x+width-pad),clamp(ay,y+pad,y+height-pad));ctx.stroke();
- ctx.beginPath();ctx.arc(ax,ay,size*.2,0,Math.PI*2);ctx.fill();ctx.stroke();
+ const {ax,ay,x,y,width,height,lines,step,pad,baseSize,endX,endY}=bubbleBox(ctx,o,w,h);
+ ctx.strokeStyle='#815914';ctx.fillStyle='#fff4cf';ctx.lineWidth=Math.max(1,baseSize*.08);
+ ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(endX,endY);ctx.stroke();
+ ctx.beginPath();ctx.arc(ax,ay,baseSize*.2,0,Math.PI*2);ctx.fill();ctx.stroke();
  ctx.beginPath();
  if(ctx.roundRect)ctx.roundRect(x,y,width,height,pad);
  else ctx.rect(x,y,width,height);
@@ -301,7 +315,9 @@ function hit(o,x,y,w,h,zoom,ctx){
  }
  if(o.k==='bubble'){
   const box=bubbleBox(ctx,o,w,h);
-  return Math.hypot(px-box.ax,py-box.ay)<=tolerance||
+  const dx=box.endX-box.ax,dy=box.endY-box.ay,fromX=px-box.ax,fromY=py-box.ay;
+  const along=clamp((fromX*dx+fromY*dy)/(dx*dx+dy*dy||1));
+  return Math.hypot(fromX-along*dx,fromY-along*dy)<=tolerance||
    (px>=box.x-tolerance&&px<=box.x+box.width+tolerance&&py>=box.y-tolerance&&py<=box.y+box.height+tolerance);
  }
  if(o.k==='text'){
@@ -351,6 +367,9 @@ const label=(s,control)=>{const e=E('label',s);e.append(control);return e};
 const fontLabel=E('label','Texte ');fontLabel.className='ew-font-control';fontLabel.append(fontSize,fontDisplay);
 options.append(label('Couleur ',color),label('Épaisseur ',stroke),fontLabel,label('Visibilité ',visibility),save);
 const actions=E('div',undefined,'ew-symbol-actions'),editTextBtn=E('button','Modifier texte','secondary'),groupBtn=E('button','Grouper','secondary'),splitBtn=E('button','Dissocier','secondary'),rotateBtn=E('button','↻ 90°','secondary'),growBtn=E('button','+ Taille','secondary'),shrinkBtn=E('button','− Taille','secondary'),deleteBtn=E('button','Supprimer','secondary');
+const shortenLeader=E('button','− Trait','secondary'),extendLeader=E('button','+ Trait','secondary');
+shortenLeader.type=extendLeader.type='button';
+shortenLeader.title='Raccourcir le trait de la bulle';extendLeader.title='Allonger le trait de la bulle';
 actions.append(editTextBtn,groupBtn,splitBtn,rotateBtn,shrinkBtn,growBtn,deleteBtn);actions.hidden=true;dock.append(actions);
 navigator.append(prev,pageLabel,next,backLink);controls.append(minus,zoomLabel,plus,fit);top.append(heading,navigator,controls,findToggle,close);stage.append(pdfCanvas);viewport.append(stage,detailCanvas,ink,findLayer);detailCanvas.hidden=true;
 panel.append(top,pagePicker,findForm);
@@ -497,7 +516,13 @@ function members(o=selected()){
  return o.grouped&&o.groupId?items.filter(q=>q.groupId===o.groupId&&q.grouped):[o];
 }
 function refreshSelection(){
- const o=selected(),selecting=Boolean(groupingIds),editable=o&&['symbol','text','photo'].includes(o.k);
+ const o=selected(),selecting=Boolean(groupingIds),bubble=o?.k==='bubble',editable=o&&['symbol','text','photo','bubble'].includes(o.k);
+ if(bubble&&!shortenLeader.isConnected)groupBtn.before(shrinkBtn,growBtn,shortenLeader,extendLeader);
+ if(!bubble&&shortenLeader.isConnected){
+  shortenLeader.remove();extendLeader.remove();deleteBtn.before(shrinkBtn,growBtn);
+ }
+ shrinkBtn.textContent=bubble?'− Bulle':'− Taille';growBtn.textContent=bubble?'+ Bulle':'+ Taille';
+ shortenLeader.disabled=extendLeader.disabled=selecting||!bubble;
  actions.hidden=mode!=='select'||!o;
  editTextBtn.disabled=selecting||!o||!['text','bubble'].includes(o.k);
  editTextBtn.textContent=o?.k==='bubble'?'Modifier la bulle':'Modifier texte';
@@ -559,6 +584,10 @@ function scaleSelected(factor){
   const size=Math.round(textSize(o,baseW)),step=factor>1?2:-2;
   o.fontSize=clamp(size+step,MIN_TEXT_SIZE,MAX_TEXT_SIZE)/Math.max(1,baseW);
   mutate('Taille du texte modifiée');
+ }else if(o?.k==='bubble'){
+  const step=factor>1?.15:-.15;
+  o.bubbleScale=clamp(Math.round(((o.bubbleScale||1)+step)*100)/100,.65,1.7);
+  mutate('Taille de la bulle modifiée');
  }else if(o?.k==='photo'){
   const bound=clamp(factor,.06/Math.max(o.w,o.h),.94/Math.max(o.w,o.h));
   o.w*=bound;o.h*=bound;
@@ -569,6 +598,14 @@ function scaleSelected(factor){
  }
 }
 growBtn.onclick=()=>scaleSelected(1.2);shrinkBtn.onclick=()=>scaleSelected(.83);
+function resizeLeader(step){
+ const o=selected();if(o?.k!=='bubble'||busy)return;
+ const length=o.leaderLength??bubbleBaseSize(baseW)*.85/baseW;
+ o.leaderLength=clamp(Math.round((length+step)*10000)/10000,0,.24);
+ mutate('Longueur du trait modifiée');
+}
+shortenLeader.onclick=()=>resizeLeader(-.025);
+extendLeader.onclick=()=>resizeLeader(.025);
 deleteBtn.onclick=()=>{const ids=new Set(members().map(q=>q.id));items=items.filter(q=>!ids.has(q.id));selectedId=null;mutate('Sélection supprimée')};
 const libHead=E('div',undefined,'ew-symbol-head'),libTitle=E('strong','Bibliothèque de symboles'),libClose=E('button','✕','secondary'),libSearch=E('input'),libList=E('div',undefined,'ew-symbol-list'),libForm=E('div',undefined,'ew-symbol-form');
 const backToGallery=E('button','‹ Autres symboles','secondary');backToGallery.type='button';backToGallery.className='ew-symbol-back';backToGallery.onclick=()=>{libForm.replaceChildren();library.classList.remove('ew-symbol-detail-open');libSearch.hidden=false;libList.hidden=false;library.scrollTop=0};
