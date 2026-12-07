@@ -392,3 +392,7 @@ body .modal button{font-size:13px!important}
 .ew-my-site:last-child{border-bottom:0}
 #app .ew-my-site .ew-recent{flex:1;min-width:0;border-bottom:0!important}
 #app .ew-my-site .ew-my-site-remove{width:44px;min-height:44px;flex:none;margin:0 6px;padding:0!important;font-size:23px!important}
+
+@media(max-width:760px){
+ #app .ew-app .ew-bottom-nav.ew-site-nav{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+}
