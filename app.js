@@ -442,7 +442,7 @@ function renderHome(){const v=$('#view');
  const stat=(kind,label,value)=>`<div class="ew-stat" data-open="${kind}"><span class="ew-stat-icon">${ewIcon(kind==='clients'?'users':kind==='affairs'?'briefcase':kind==='cabinets'?'cabinet':'file',25)}</span><span class="ew-stat-label">${label}</span><strong>${value}</strong>${ewIcon('chevron',17)}</div>`;
  v.innerHTML=`<section class="ew-hero"><div class="ew-hero-top"><h1>Bonjour ${esc(profile.full_name==='Administrateur'?'Alexandre':profile.full_name)}</h1><span class="ew-admin-pill">${ewIcon('shield',15)} ${esc(profile.role)}</span></div></section>
  ${!roleContext&&canManageAccounts()?'<button type="button" class="secondary ew-profile-entry" id="ew-profile-entry">Voir comme</button>':''}
- <div class="ew-search">${ewIcon('search',22)}<input id="ew-global-search" autocomplete="off" placeholder="Rechercher un client, une affaire, une armoire…" aria-label="Rechercher les dossiers"></div>
+ <button type="button" class="ew-search ew-search-trigger" id="ew-global-search">${ewIcon('search',22)}<span>Rechercher un plan, une armoire ou un chantier</span></button>
  <div class="ew-stats">${stat('clients','Clients',data.clients.length)}${stat('affairs','Affaires',data.affairs.length)}${stat('cabinets','Armoires',data.cabinets.length)}${stat('documents','Documents',data.documents.length)}</div>
  <section class="ew-section"><div class="ew-section-header"><h2>Armoires récentes</h2><button data-action="folders">Voir tout ${ewIcon('chevron',18)}</button></div><div class="ew-list">${last.map(c=>{const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),pub=data.documents.find(d=>d.cabinet_id===c.id&&d.status==='published');return `<button class="ew-recent" data-cabinet="${c.id}"><span class="ew-recent-icon">${ewIcon('cabinet',28)}</span><span class="ew-recent-main"><small>${esc(cl?.name||'Client')} · ${esc(a?.year||'')}</small><strong>${esc(a?.name||'Affaire')}</strong><span>${esc(c.name)}</span></span><span class="ew-recent-right"><em class="ew-status ${pub?'is-live':''}">${pub?'PDF publié':'En préparation'}</em>${ewIcon('chevron',19)}</span></button>`}).join('')||'<p class="ew-empty">Aucune armoire. Vous pouvez créer votre première affaire.</p>'}</div></section>
  ${!roleContext&&isCreator()?`<button class="ew-fab" data-action="create" aria-label="Créer une affaire">${ewIcon('plus',24)}</button>`:''}`;
@@ -450,7 +450,7 @@ function renderHome(){const v=$('#view');
  buttonEvents({create:openCreateAffair,folders:()=>{tab='folders';render()}});
  $$('[data-cabinet]').forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.cabinet;renderCabinet()});
  $$('[data-open]').forEach(b=>b.onclick=()=>{tab=b.dataset.open==='clients'||b.dataset.open==='affairs'||b.dataset.open==='cabinets'?'folders':'documents';render()});
- $('#ew-global-search').addEventListener('keydown',e=>{if(e.key==='Enter'){const term=e.target.value.trim();tab='folders';render();const field=$('#filterCabinet');if(field){field.value=term;field.dispatchEvent(new Event('input'))}}});
+ $('#ew-global-search').onclick=openSearch;
 }
 function renderFolders(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOSSIERS</small><h1>Mes dossiers</h1><p>Clients, affaires et armoires.</p></div>${isCreator()?'<button data-action="create">+ Nouvelle affaire</button>':''}</div><div class="ew-search">${ewIcon('search',22)}<input id="filterCabinet" placeholder="Rechercher dans les dossiers…" aria-label="Rechercher"></div><div id="foldersList" class="ew-list"></div><div id="emptyAffairs"></div>`;
  const draw=()=>{const t=$('#filterCabinet').value.toLowerCase();$('#foldersList').innerHTML=data.cabinets.filter(c=>{const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id);return !t||[c.name,a?.name,cl?.name,a?.year].some(s=>String(s||'').toLowerCase().includes(t))}).map(c=>{const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),ec=data.end_clients.find(x=>x.id===a?.end_client_id);return `<button class="ew-recent" data-cabinet="${c.id}"><span class="ew-recent-icon">${ewIcon('cabinet',27)}</span><span class="ew-recent-main"><small>${esc(cl?.name||'Client')} ${ec?'› '+esc(ec.name):''} · ${esc(a?.year)}</small><strong>${esc(a?.name||'Affaire')}</strong><span>${esc(c.name)}</span></span>${ewIcon('chevron',20)}</button>`}).join('')||'<p class="ew-empty">Aucune armoire trouvée.</p>';$$('[data-cabinet]').forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.cabinet;renderCabinet()})};$('#filterCabinet').oninput=draw;draw();buttonEvents({create:openCreateAffair});
@@ -591,25 +591,87 @@ function openAffairMessages(affair){
  const interval=setInterval(()=>{if(!m.isConnected||currentUser?.id!==owner){clearInterval(interval);m.remove();return}if(!document.hidden&&!send.disabled)refresh()},8000);
 }
 function openSearch(){
- const m=modal('<h2>Rechercher</h2><label for="siteSearch">Plan, armoire ou chantier</label><input id="siteSearch" type="search" autocomplete="off"><div class="ew-list" id="siteSearchResults"></div>');
- const input=$('input',m),list=$('#siteSearchResults',m);
+ if(document.querySelector('.ew-search-menu[open]'))return;
+ const trigger=document.activeElement,dialog=document.createElement('dialog');
+ dialog.className='ew-search-menu';
+ dialog.setAttribute('aria-label','Rechercher un plan ou un chantier');
+ dialog.innerHTML=`<div class="ew-search-field" role="search">
+  ${ewIcon('search',21)}
+  <input id="siteSearch" aria-label="Plan, armoire ou chantier" type="search" autocomplete="off" placeholder="Plan, armoire ou chantier">
+  <button type="button" class="secondary ew-search-close" aria-label="Fermer">×</button>
+ </div>
+ <div id="siteSearchResults" class="ew-search-results" hidden></div>
+ <p class="ew-search-status" role="status" aria-live="polite"></p>`;
+ const input=$('input',dialog),list=$('#siteSearchResults',dialog),status=$('[role=status]',dialog);
  const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- const detail=a=>[data.clients.find(c=>c.id===a?.client_id)?.name,data.end_clients.find(c=>c.id===a?.end_client_id)?.name,a?.name].filter(Boolean).join(' · ');
+ const affairContext=a=>[data.clients.find(c=>c.id===a?.client_id)?.name,data.end_clients.find(c=>c.id===a?.end_client_id)?.name,a?.name].filter(Boolean).join(' · ');
  const entries=[
-  ...data.affairs.map(a=>({type:'Chantier',label:a.name,context:detail(a),open:()=>openAffair(a.id)})),
-  ...data.cabinets.map(c=>({type:'Armoire',label:c.name,context:detail(affairById(c.affair_id)),open:()=>openCabinet(c)})),
+  ...data.affairs.map(a=>({type:'Chantier',icon:'briefcase',label:a.name,context:affairContext(a),subtitle:data.clients.find(c=>c.id===a.client_id)?.name,open:()=>openAffair(a.id)})),
+  ...data.cabinets.map(c=>{
+   const a=affairById(c.affair_id);
+   return {type:'Armoire',icon:'cabinet',label:c.name,context:affairContext(a),subtitle:a?.name,open:()=>openCabinet(c)};
+  }),
   ...orderedDocuments(data.documents.filter(canAccessDocument)).map(d=>{
    const c=cabinetById(d.cabinet_id);
-   return {type:'Plan',label:d.filename,context:[c?.name,detail(affairById(c?.affair_id)),'Rév. '+d.revision].filter(Boolean).join(' · '),open:()=>isSiteView()?openCorrections(d.id,1):openDocument(d.id)};
+   return {type:'Plan',icon:'file',label:d.filename,context:[c?.name,affairContext(affairById(c?.affair_id)),'Rév. '+d.revision].filter(Boolean).join(' · '),
+    subtitle:[c?.name,d.revision?'Rév. '+d.revision:''].filter(Boolean).join(' · '),open:()=>isSiteView()?openCorrections(d.id,1):openDocument(d.id)};
   }),
- ];
- function search(){
-  const query=normalize(input.value).trim().split(/\s+/).filter(Boolean);
-  const hits=query.length?entries.filter(entry=>query.every(term=>normalize(entry.label+' '+entry.context).includes(term))).slice(0,50):[];
-  list.innerHTML=hits.map(({type,label,context},i)=>`<button type="button" class="ew-recent" data-search-result="${i}"><span class="ew-recent-main"><small>${type}</small><strong>${esc(label)}</strong><span>${esc(context)}</span></span></button>`).join('')||(query.length?'<p class="muted">Aucun résultat.</p>':'');
-  $$('[data-search-result]',list).forEach(b=>b.onclick=()=>{m.remove();hits[Number(b.dataset.searchResult)].open()});
+ ].map(entry=>({...entry,key:normalize(entry.label),haystack:normalize(entry.label+' '+entry.context)}));
+ const initialLimit=4;
+ let hits=[],limit=initialLimit;
+ function openHit(index){
+  if(!dialog.open||!hits[index])return;
+  const result=hits[index];dialog.close();result.open();
  }
- input.oninput=search;input.focus();
+ function draw(){
+  list.hidden=!hits.length;
+  list.innerHTML=hits.slice(0,limit).map(({type,icon,label,subtitle},i)=>`<button type="button" class="ew-search-result" data-search-result="${i}">${ewIcon(icon,19)}
+   <span class="ew-search-result-text"><strong>${esc(label)}</strong>${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>
+   <span class="ew-search-result-type">${type}</span>
+  </button>`).join('')+(hits.length>limit?`<button type="button" class="ew-search-more">Afficher plus (${hits.length-limit})</button>`:'');
+ }
+ function search(){
+  const query=normalize(input.value).trim(),terms=query.split(/\s+/).filter(Boolean);
+  const rank=entry=>entry.key===query?0:entry.key.startsWith(query)?1:terms.every(t=>entry.key.includes(t))?2:3;
+  hits=terms.length?entries.filter(entry=>terms.every(t=>entry.haystack.includes(t))).sort((a,b)=>rank(a)-rank(b)):[];
+  limit=initialLimit;
+  status.textContent=query?(hits.length===0?'Aucun résultat.':hits.length+' résultat'+(hits.length===1?'':'s')):'';
+  status.classList.toggle('ew-search-no-results',!!query&&!hits.length);
+  draw();
+ }
+ list.addEventListener('click',event=>{
+  const result=event.target.closest('[data-search-result]');
+  if(result){openHit(Number(result.dataset.searchResult));return}
+  if(event.target.closest('.ew-search-more')){
+   const first=limit;limit+=12;draw();$('[data-search-result="'+first+'"]',list)?.focus();
+  }
+ });
+ dialog.addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&event.target===input&&hits.length){event.preventDefault();openHit(0);return}
+  if(!['ArrowDown','ArrowUp'].includes(event.key))return;
+  const options=[input,...$$('button',list)],index=options.indexOf(document.activeElement);
+  if(index<0)return;
+  const next=options[index+(event.key==='ArrowDown'?1:-1)];
+  if(next){event.preventDefault();next.focus()}
+ });
+ input.addEventListener('input',search);
+ $('.ew-search-close',dialog).onclick=()=>dialog.close();
+ dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()});
+ const viewport=window.visualViewport;
+ function resize(){
+  const triggerBottom=trigger instanceof HTMLElement?trigger.getBoundingClientRect().bottom+8:72;
+  const height=viewport?.height??window.innerHeight;
+  const top=Math.max(12,Math.min(96,triggerBottom,Math.max(12,height-180)));
+  dialog.style.setProperty('--search-top',top+'px');
+  dialog.style.setProperty('--search-height',Math.max(128,height-top-12)+'px');
+ }
+ dialog.addEventListener('close',()=>{
+  viewport?.removeEventListener('resize',resize);
+  window.removeEventListener('resize',resize);
+  dialog.remove();
+ },{once:true});
+ document.body.append(dialog);resize();dialog.showModal();input.focus();
+ viewport?.addEventListener('resize',resize);window.addEventListener('resize',resize);
 }
 function parseAppQr(value){
  try{
