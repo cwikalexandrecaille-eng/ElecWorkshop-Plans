@@ -272,7 +272,7 @@ function hit(o,x,y,w,h,zoom,ctx){
   return Math.hypot(x0-t*dx,y0-t*dy)<=tolerance+(o.width||.003)*w/2;
  });
 }
-async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,showFolioTools=true,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
+async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,showFolioTools=true,onClose,annotationRows,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
 window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
@@ -412,14 +412,6 @@ folioAbort.onclick=cancelFolio;
 const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['Surligneur','highlight'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['+ Annotation','bubble'],['⌫ Gomme','erase'],['↶ Annuler','undo'],['↷ Rétablir','redo']];
 for(const [name,k]of choices){const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(busy)return;if(!folioForm.hidden)cancelFolio();if(k==='undo')return stepHistory(undoStack,redoStack,'Modification annulée.');if(k==='redo')return stepHistory(redoStack,undoStack,'Modification rétablie.');if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
 if(showFolioTools)tools.append(addFolioButton);
-if(onSubmitCorrections&&!readOnly){
-const send=E('button','Envoyer au référent','secondary');send.type='button';tools.insertBefore(send,buttons.pen);
-send.onclick=async()=>{
-if(dirty){setStatus('Enregistre les corrections avant de les envoyer.',true);return}
-send.disabled=true;
-try{setStatus(await onSubmitCorrections())}catch(e){setStatus(e.message,true)}finally{send.disabled=false}
-};
-}
 const byId=id=>items.find(o=>o.id===id);
 const selected=()=>byId(selectedId);
 const members=()=>{const o=selected();return !o?[]:(o.grouped&&o.groupId)?items.filter(q=>q.groupId===o.groupId&&q.grouped):[o]};

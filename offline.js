@@ -321,9 +321,6 @@
           }
         }
       },
-      onSubmitCorrections: options.canSend()
-        ? () => options.submit(document)
-        : undefined,
     });
   }
   async function clearPageAnnotations(document, page, expected) {
@@ -633,16 +630,6 @@
       } : undefined,
       saveAnnotations: (page, visibility, content, rows) =>
         save(document, page, visibility, content, rows),
-      onSubmitCorrections: options.canSend()
-        ? async () => {
-            const current = await getRecord(document);
-            if (current.pending.length)
-              throw Error(
-                "Synchronise les corrections avant de les envoyer au référent.",
-              );
-            return options.submit(document);
-          }
-        : undefined,
       onClose: () => {
         syncAll().catch(console.error);
         notify();

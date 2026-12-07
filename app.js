@@ -1979,8 +1979,8 @@ function updateOfflineScreen(){
 }
 async function init(){if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
  window.EW_OFFLINE.init({
-  client:sb,canAccessDocument,canManageSymbols:()=>isManager(),manageSymbols:manageSymbolLibrary,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),canSend:()=>hasPermission('send'),
-  report:error,submit:submitCorrectionRequest,isActiveAnnotation,
+  client:sb,canAccessDocument,canManageSymbols:()=>isManager(),manageSymbols:manageSymbolLibrary,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),
+  report:error,isActiveAnnotation,
   openOnline:async id=>{await loadAll();await openDocument(id)},
   back:async()=>{tab='account';if(roleContext)render();else await signedIn()},
   signOut:async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}
