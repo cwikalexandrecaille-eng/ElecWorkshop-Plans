@@ -255,7 +255,7 @@
   async function onlineEditor(
     document,
     afterClose,
-    { readOnly = false, initialPage = 1 } = {},
+    { readOnly = false, initialPage = 1, initialVisibility = "shared" } = {},
   ) {
     let cached;
     try {
@@ -264,7 +264,7 @@
       console.error("Stockage local indisponible", err);
     }
     if (cached?.blob) {
-      await open(document, readOnly, undefined, afterClose, initialPage);
+      await open(document, readOnly, undefined, afterClose, initialPage, initialVisibility);
       return;
     }
     const snapshot = await rpc("offline_snapshot", { p_document: document.id });
@@ -277,6 +277,7 @@
       docUrl: options.docUrl,
       annotationRows: snapshot.rows,
       initialPage,
+      initialVisibility,
       readOnly: readOnly || !options.canAnnotate(),
       manageSymbols: options.canManageSymbols?.() ? options.manageSymbols : undefined,
       onClose: afterClose,
@@ -323,6 +324,41 @@
         ? () => options.submit(document)
         : undefined,
     });
+  }
+  async function clearPageAnnotations(document, page, expected) {
+    const owner = user()?.id;
+    if (!owner || !options.canAnnotate() || !options.canAccessDocument(document))
+      throw Error("Ce compte ne peut pas supprimer de corrections sur ce schéma.");
+    if (!navigator.onLine)
+      throw Error("Reconnecte-toi pour supprimer les modifications de cette page.");
+    const cacheKey = key(document.id);
+    let cached;
+    try {
+      cached = await read("documents", cacheKey);
+    } catch (error) {
+      if (allowed()) throw error;
+    }
+    if (cached?.pending.some(op => op.page === page))
+      throw Error("Des corrections de cette page sont en attente. Synchronise-les avant de supprimer.");
+    if (user()?.id !== owner)
+      throw Error("Reconnecte-toi pour supprimer les corrections.");
+    const ids = await rpc("clear_own_page_annotations", {
+      p_document: document.id,
+      p_page: page,
+      p_expected: expected,
+    });
+    const removed = new Set(ids);
+    if (cached) {
+      try {
+        await change("documents", cacheKey, current => current?.owner === owner
+          ? { ...current, rows: current.rows.filter(row => !removed.has(row.id)) }
+          : current);
+      } catch (error) {
+        console.error("Actualisation de la copie hors connexion indisponible.", error);
+      }
+    }
+    notify();
+    return removed;
   }
   async function getRecord(document) {
     const record = await read("documents", key(document.id));
@@ -539,6 +575,7 @@
     viewRows,
     afterClose,
     initialPage = 1,
+    initialVisibility = "shared",
   ) {
     const latest = await getRecord(document);
     if (latest.issue?.type === "revision" && !viewRows) {
@@ -575,6 +612,7 @@
       pdfData: await latest.blob.arrayBuffer(),
       annotationRows: viewRows || overlay(latest),
       initialPage,
+      initialVisibility,
       catalogRows: catalog || [],
       refreshCatalog: navigator.onLine ? async () => {
         const rows = await fetchCatalog();
@@ -818,6 +856,7 @@
     prepare,
     open,
     onlineEditor,
+    clearPageAnnotations,
     render,
     save,
     syncAll,

@@ -178,7 +178,7 @@ function hit(o,x,y,w,h,zoom,ctx){
   return Math.hypot(x0-t*dx,y0-t*dy)<=tolerance+(o.width||.003)*w/2;
  });
 }
-async function open({sb,document:doc,user,docUrl,initialPage=1,readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
+async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,onClose,annotationRows,onSubmitCorrections,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
 window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
@@ -193,6 +193,7 @@ const dock=E('div',undefined,'ew-editor-dock'),tools=E('div',undefined,'ew-edito
 const color=E('input'),stroke=E('input'),fontSize=E('input'),fontDisplay=E('output','16 px'),visibility=E('select'),save=E('button','Enregistrer','ew-save'),buttons={};
 color.type='color';color.value='#444444';stroke.type='range';stroke.min=1;stroke.max=10;stroke.value=3;fontSize.type='range';fontSize.min=String(MIN_TEXT_SIZE);fontSize.max=String(MAX_TEXT_SIZE);fontSize.step='1';fontSize.value='16';
 [['shared','Partagée'],['personal','Personnelle']].forEach(([v,t])=>{const o=E('option',t);o.value=v;visibility.append(o)});
+visibility.value=initialVisibility==='personal'?'personal':'shared';
 const label=(s,control)=>{const e=E('label',s);e.append(control);return e};
 const fontLabel=E('label','Texte ');fontLabel.className='ew-font-control';fontLabel.append(fontSize,fontDisplay);
 options.append(label('Couleur ',color),label('Épaisseur ',stroke),fontLabel,label('Visibilité ',visibility),save);

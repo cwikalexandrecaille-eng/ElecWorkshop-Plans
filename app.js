@@ -955,6 +955,22 @@ function renderAnnotations(filter='open'){
    <span><strong>${esc(label)}</strong><small>${note.visibility==='personal'?'Personnelle':'Partagée'} · ${esc(annotationStatusLabel(note))}</small></span>${ewIcon('chevron',16)}
   </button>`;
  };
+ const canEdit=d=>!roleContext&&hasPermission('annotate')&&canAccessDocument(d);
+ const ownPageNotes=notes=>notes.filter(note=>note.author_id===currentUser.id&&isActiveAnnotation(note));
+ function renderPage(document,page,notes){
+  const own=ownPageNotes(notes);
+  const pageAttr=`data-annotation-document="${esc(document.id)}" data-annotation-page="${page}"`;
+  return `<section class="ew-annotation-page">
+   <div class="ew-annotation-page-head"><h2>Page ${page}</h2>
+    <div class="ew-annotation-page-actions">
+     <button type="button" class="secondary" data-annotation-action="view" ${pageAttr}>Ouvrir cette page</button>
+     ${canEdit(document)?`<button type="button" class="secondary" data-annotation-action="edit" ${pageAttr}>Modifier</button>`:''}
+     ${filter!=='closed'&&canEdit(document)&&own.length?`<button type="button" class="danger" data-annotation-action="delete" ${pageAttr}>Supprimer</button>`:''}
+    </div>
+   </div>
+   ${notes.map(renderNote).join('')}
+  </section>`;
+ }
  const renderPlan=({document,count,pages})=>{
   const context=[cabinetName(document.cabinet_id),document.revision?'Rév. '+String(document.revision).toUpperCase():''].filter(Boolean).join(' · ');
   return `<details class="ew-folder-group ew-annotation-plan" data-annotation-plan="${esc(document.id)}" ${openAnnotationPlans.has(document.id)?'open':''}>
@@ -962,11 +978,7 @@ function renderAnnotations(filter='open'){
     <span class="ew-annotation-summary"><strong>${esc(document.filename)}</strong><small>${esc(context)}</small></span>
     <span class="ew-annotation-count">${count} annotation${count===1?'':'s'}</span>
    </summary>
-   <div class="ew-annotation-pages">${[...pages].sort(([a],[b])=>a-b).map(([page,notes])=>`
-    <section class="ew-annotation-page">
-     <div class="ew-annotation-page-head"><h2>Page ${page}</h2><button type="button" class="secondary" data-annotation-open="${esc(document.id)}" data-annotation-page="${page}">Ouvrir cette page</button></div>
-     ${notes.map(renderNote).join('')}
-    </section>`).join('')}</div>
+   <div class="ew-annotation-pages">${[...pages].sort(([a],[b])=>a-b).map(([page,notes])=>renderPage(document,page,notes)).join('')}</div>
   </details>`;
  };
  const empty=filter==='closed'?'Aucune annotation traitée.':filter==='all'?'Aucune annotation pour le moment.':'Aucune annotation à traiter.';
@@ -977,7 +989,32 @@ function renderAnnotations(filter='open'){
   if(plan.open)openAnnotationPlans.add(plan.dataset.annotationPlan);
   else openAnnotationPlans.delete(plan.dataset.annotationPlan);
  }));
- $$('[data-annotation-open]',view).forEach(button=>button.onclick=()=>openCorrections(button.dataset.annotationOpen,Number(button.dataset.annotationPage)));
+ async function refreshAnnotationsList(){
+  const [annotations,requests]=await Promise.all([q('annotations'),q('correction_requests')]);
+  data.annotations=annotations;data.correction_requests=requests;
+  if(tab==='annotations')renderAnnotations(filter);
+ }
+ $$('[data-annotation-action]',view).forEach(button=>button.onclick=async()=>{
+  const group=plans.get(button.dataset.annotationDocument),page=Number(button.dataset.annotationPage);
+  if(!group||!group.pages.has(page))return;
+  const {document}=group,action=button.dataset.annotationAction;
+  if(action==='view'){await openCorrections(document.id,page);return}
+  if(!canEdit(document))return;
+  const own=ownPageNotes(group.pages.get(page));
+  button.disabled=true;
+  try{
+   if(action==='edit'){
+    const initialVisibility=own.length&&own.every(n=>n.visibility==='personal')?'personal':'shared';
+    await window.EW_OFFLINE.onlineEditor(document,()=>{refreshAnnotationsList().catch(error)},{initialPage:page,initialVisibility});
+   }else if(action==='delete'&&own.length&&confirm('Supprimer '+(own.length===1?'ta modification':'tes modifications')+' sur la page '+page+' de ce schéma ?')){
+    const expected=own.map(({id,content,status})=>({id,content,status}));
+    const removed=await window.EW_OFFLINE.clearPageAnnotations(document,page,expected);
+    data.annotations=data.annotations.filter(note=>!removed.has(note.id));
+    if(tab==='annotations')renderAnnotations(filter);
+    alertBox('Modifications supprimées sur la page '+page+'.');
+   }
+  }catch(err){error(err)}finally{button.disabled=false}
+ });
  $$('[data-annotation]',view).forEach(button=>button.onclick=()=>openAnnotationDetails(button.dataset.annotation,()=>renderAnnotations(filter)));
 }
 function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${!isSiteView()?`<button data-go="reports">${ewIcon('message',21)} Signalements ${ewIcon('chevron',19)}</button>`:''}${!isSiteView()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);

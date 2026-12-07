@@ -382,3 +382,7 @@ body .modal button{font-size:13px!important}
 .ew-annotation-note strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ew-annotation-note small{color:#53677b;font-size:11px}
 .ew-annotation-note>svg{flex:none}
+
+.ew-annotation-page-head{flex-wrap:wrap}
+.ew-annotation-page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+#app .ew-annotation-page-actions .danger{color:#8e2929!important;background:#fff0ef!important;border-color:#efcfcc!important}
