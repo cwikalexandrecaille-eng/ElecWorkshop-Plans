@@ -1559,38 +1559,48 @@ function labelLayout(matrix,settings,ctx){
  const ink='#000000';
  const rects=[],texts=[];
  const rect=(color,x,y,w,h)=>rects.push({color,x,y,w,h});
- const font=(size,bold)=>((bold?'700':'400')+' '+size+'px Arial, sans-serif');
- const typographic=(text,x,y,nominal,bold,color,maxWidth)=>{
-  if(!text)return;
-  ctx.font=font(nominal,bold);
-  const size=Math.max(1,Math.floor(Math.min(nominal,nominal*maxWidth/Math.max(1,ctx.measureText(text).width))));
-  texts.push({text,x,y,size,bold,color,font:font(size,bold)});
- };
+ const textX=446,textWidth=374,font=size=>'700 '+size+'px Arial, sans-serif';
+ function wrapText(text,size){
+  ctx.font=font(size);
+  const lines=[];
+  let line='';
+  for(const word of text.trim().split(/\s+/)){
+   const combined=line?line+' '+word:word;
+   if(ctx.measureText(combined).width<=textWidth){line=combined;continue}
+   if(line)lines.push(line);
+   line='';
+   for(const letter of word){
+    if(line&&ctx.measureText(line+letter).width>textWidth){lines.push(line);line=''}
+    line+=letter;
+   }
+  }
+  if(line)lines.push(line);
+  return lines;
+ }
+ function typographic(text,top,bottom,nominal,maxLines){
+  if(!text?.trim())return;
+  let size=nominal,lines,leading;
+  do{
+   lines=wrapText(text,size);leading=Math.ceil(1.13*size);
+   if(lines.length<=maxLines&&leading*lines.length<=bottom-top)break;
+   size--;
+  }while(size>0);
+  const y=top+Math.floor((bottom-top-leading*lines.length)/2);
+  lines.forEach((line,i)=>texts.push({text:line,x:textX,y:y+i*leading,size,bold:true,color:ink,font:font(size)}));
+ }
  rect('#ffffff',0,0,labelWidth,labelHeight);
  rect(ink,12,12,832,516);
  rect('#ffffff',14,14,828,512);
  rect(ink,421,44,2,452);
- rect(ink,456,105,42,3);
- rect(ink,456,430,344,2);
+ rect(ink,textX,108,48,3);
+ rect(ink,textX,418,textWidth,2);
  const size=matrix.length,step=Math.floor(348/(size+8));
  const x=218-Math.floor(size*step/2),y=270-Math.floor(size*step/2);
  matrix.forEach((row,j)=>row.forEach((black,i)=>{if(black)rect('#000000',x+i*step,y+j*step,step,step)}));
- typographic('Caille électricité',456,61,28,true,ink,344);
- // Wrap the title first, then fit each line so a long repère cannot spill into the QR area.
- const title=Array.from(settings.title||'Armoire');
- const lines=[];
- while(title.length){
-  const limit=Math.min(title.length,22);
-  const space=title.slice(0,limit).lastIndexOf(' ');
-  const earliest=Math.max(10,title.length-(2-lines.length)*22);
-  const end=limit<title.length&&space>=earliest?space:limit;
-  lines.push(title.splice(0,end).join('').trim());
-  while(title[0]===' ')title.shift();
- }
- const lineHeight=54,titleY=176-(Math.max(1,lines.length)-1)*13;
- lines.forEach((line,i)=>typographic(line,456,titleY+i*lineHeight,44,true,ink,344));
- typographic(settings.detail,456,355,25,false,ink,344);
- typographic(settings.footer,456,462,22,false,ink,344);
+ typographic('Caille électricité',48,105,34,1);
+ typographic(settings.title||'Armoire',122,295,54,3);
+ typographic(settings.detail,307,406,38,2);
+ typographic(settings.footer,432,518,33,2);
  return {rects,texts};
 }
 function paintLabel(canvas,layout){
@@ -1659,8 +1669,8 @@ function labelWmf(layout){
  // Convert the same glyphs as the preview into vector rectangles. This keeps accents and
  // removes the WMF importer's dependency on the printer's available fonts.
  const glyph=document.createElement('canvas');
- glyph.width=344;
- glyph.height=70;
+ glyph.width=376;
+ glyph.height=76;
  const ctx=glyph.getContext('2d',{willReadFrequently:true});
  ctx.textBaseline='top';ctx.fillStyle='#000';
  for(const item of layout.texts){
@@ -1671,13 +1681,21 @@ function labelWmf(layout){
   if(!width)continue;
   const pixels=ctx.getImageData(0,0,width,height).data;
   selectBrush(item.color);
-  for(let y=0;y<height;y++){
+  let openRuns=new Map();
+  for(let y=0;y<=height;y++){
    let start=-1;
+   const nextRuns=new Map();
    for(let x=0;x<=width;x++){
-    const ink=x<width&&pixels[(y*width+x)*4+3]>=128;
+    const ink=y<height&&x<width&&pixels[(y*width+x)*4+3]>=112;
     if(ink&&start<0)start=x;
-    if(!ink&&start>=0){rect(item.x+start,item.y+y,x-start,1);start=-1}
+    if(!ink&&start>=0){
+     const key=start+':'+x;
+     nextRuns.set(key,openRuns.get(key)||{x:start,y,width:x-start});
+     openRuns.delete(key);start=-1;
+    }
    }
+   for(const run of openRuns.values())rect(item.x+run.x,item.y+run.y,run.width,y-run.y);
+   openRuns=nextRuns;
   }
  }
  record(0x0000,[]);
