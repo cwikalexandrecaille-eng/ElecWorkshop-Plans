@@ -25,7 +25,7 @@
             () =>
               reject(
                 Error(
-                  "Ferme puis rouvre ElecWorkshop Plans pour activer les notifications.",
+                  "Ferme puis rouvre ElecWork Plan pour activer les notifications.",
                 ),
               ),
             10000,
@@ -108,11 +108,11 @@
       status.textContent = !isPersonal()
         ? "Choisis « Cet appareil est personnel » pour activer les notifications."
         : iphone && !installed
-          ? "Sur iPhone, ouvre ElecWorkshop Plans depuis son icône sur l’écran d’accueil."
+          ? "Sur iPhone, ouvre ElecWork Plan depuis son icône sur l’écran d’accueil."
           : !available
             ? "Les notifications push sont indisponibles dans ce navigateur."
             : Notification.permission === "denied"
-              ? "Autorise ElecWorkshop Plans dans les réglages de notifications de ton appareil."
+              ? "Autorise ElecWork Plan dans les réglages de notifications de ton appareil."
               : subscribed
                 ? "Notifications activées sur cet appareil."
                 : "Active les notifications pour recevoir les alertes avec l’application fermée.";

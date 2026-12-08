@@ -1,6 +1,6 @@
 {
-  "name": "ElecWorkshop Plans",
-  "short_name": "ElecWorkshop",
+  "name": "ElecWork Plan",
+  "short_name": "ElecWork Plan",
   "description": "Gestion des schémas électriques et des armoires par QR code",
   "lang": "fr",
   "start_url": "/ElecWorkshop-Plans/",

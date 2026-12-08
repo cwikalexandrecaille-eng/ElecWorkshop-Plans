@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.105.0";
 import webpush from "npm:web-push@3.6.7";
 const labels: Record<string, string> = {
   push_test:
-    "Les notifications ElecWorkshop Plans fonctionnent sur cet appareil.",
+    "Les notifications ElecWork Plan fonctionnent sur cet appareil.",
   correction_schema: "Un schéma corrigé t’attend.",
   correction_feedback: "Le référent a répondu à tes corrections.",
   revision_published: "Une nouvelle révision officielle est disponible.",
@@ -55,7 +55,7 @@ Deno.serve(async (request) => {
               const details = webpush.generateRequestDetails(
                 { endpoint: job.endpoint, keys: job.keys },
                 JSON.stringify({
-                  title: "ElecWorkshop Plans",
+                  title: "ElecWork Plan",
                   body: labels[job.kind] || "Nouvelle notification.",
                   url: job.url,
                   tag: job.notice,

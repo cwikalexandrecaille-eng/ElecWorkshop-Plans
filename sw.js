@@ -1,4 +1,4 @@
-/* ElecWorkshop Plans — installation et notifications push. */
+/* ElecWork Plan — installation et notifications push. */
 const shellCache = "ew-shell-offline-__EW_BUILD__";
 const release = "__EW_BUILD__";
 const localAssets = [
@@ -108,7 +108,7 @@ self.addEventListener("push", (event) => {
     payload = event.data?.json() || {};
   } catch (_) {}
   event.waitUntil(
-    self.registration.showNotification("ElecWorkshop Plans", {
+    self.registration.showNotification("ElecWork Plan", {
       body:
         typeof payload.body === "string"
           ? payload.body

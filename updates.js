@@ -67,7 +67,7 @@
     screen.className = 'ew-update-screen';
     screen.setAttribute('aria-labelledby', 'ew-update-title');
     screen.innerHTML = `<div class="ew-update-content">
-      <div class="ew-update-brand"><img src="./icon.svg" width="36" height="36" alt="">ElecWorkshop Plans</div>
+      <div class="ew-update-brand"><img src="./icon.svg" width="36" height="36" alt="">ElecWork Plan</div>
       <section class="ew-update-panel">
         <h1 id="ew-update-title">Mise à jour obligatoire</h1>
         <p>Installe la dernière version de Plans pour continuer. Tes schémas téléchargés restent disponibles.</p>
