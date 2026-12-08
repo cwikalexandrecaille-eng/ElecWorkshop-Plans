@@ -1503,13 +1503,26 @@ async function openAnnotationDetails(id,afterSaved){
   const d=documentById(note.document_id),report=historicalReport(note);
   if(!d&&!report)return;
   const canReview=report&&canReviewReport(report);
+  const canStart=canManageAccounts()&&d&&!report&&note.visibility==='shared'&&note.status==='open'&&hasAnnotationContent(note);
   const review=canReview?`<form data-history-review><label for="history-status">Statut</label><select id="history-status">
    ${['open','progress','closed',...(report.status==='accepted'||report.status==='rejected'?[report.status]:[])].map(value=>`<option value="${value}" ${report.status===value?'selected':''}>${historicalReportStatuses[value]}</option>`).join('')}
    </select><button>Enregistrer le statut</button><p class="error" hidden></p></form>`:'';
   const m=modal(`<h2>${esc(d?.filename||report.title)}</h2><p>${note.page?'Page '+esc(note.page)+' · ':''}${esc(annotationStatusLabel(note))}</p>
    ${report?`<p><strong>${esc(report.title)}</strong></p><p>${isDrawing({content:report.body})?'Correction graphique':esc(report.body)}</p>`:isDrawing(note)?'<p>Correction graphique partagée sur ce plan.</p>':`<p>${esc(note.content)}</p>`}
-   ${d?`<button type="button" class="secondary" data-view-annotation>Voir le schéma</button>`:''}${review}`);
+   ${d?`<button type="button" class="secondary" data-view-annotation>Voir le schéma</button>`:''}
+   ${canStart?'<button type="button" data-start-followup>Mettre en suivi</button><p class="error" data-start-error hidden></p>':''}${review}`);
   if(d)$('[data-view-annotation]',m).onclick=()=>openCorrections(d.id,note.page||1);
+  if(canStart)$('[data-start-followup]',m).onclick=async event=>{
+   const button=event.currentTarget,status=$('[data-start-error]',m);
+   button.disabled=true;status.hidden=true;
+   try{
+    const result=await sb.rpc('start_annotation_followup',{p_annotation:note.id});
+    if(result.error)throw result.error;
+    data.correction_requests=await q('correction_requests');
+    m.remove();openCorrectionRequest(result.data,false,afterSaved);
+   }catch(err){status.textContent=err.message;status.hidden=false}
+   finally{button.disabled=false}
+  };
   if(canReview)$('[data-history-review]',m).onsubmit=async event=>{
    event.preventDefault();
    const form=event.currentTarget,button=$('button',form),status=$('.error',form);
@@ -1985,15 +1998,15 @@ function openCorrectionRequest(id,showScheme=false,afterSaved){
  const d=data.documents.find(doc=>doc.id===request?.document_id);
  if(!request||!d){alertBox('Cette demande de correction est indisponible.',true);return}
  const pages=[...new Set(request.pages.map(row=>row.page))], author=correctionAuthor(request);
- const isReferent=hasPermission('review')&&request.referent_id===currentUser.id;
+ const canReview=canManageAccounts()||(hasPermission('review')&&request.referent_id===currentUser.id);
  const m=modal(`<h2>${esc(d.filename)} · Rév. ${esc(d.revision)}</h2>
  <p>${esc(cabinetName(d.cabinet_id))} · ${fmt(request.submitted_at)}</p>
  <p>${author?'Envoyé par '+esc(author):''}</p><p class="pill">${esc(correctionStatuses[request.status])}</p>
- ${!isReferent&&request.review_comment?`<p class="ew-review-comment"><strong>Retour du référent</strong><br>${esc(request.review_comment)}</p>`:''}
+ ${!canReview&&request.review_comment?`<p class="ew-review-comment"><strong>Retour sur la correction</strong><br>${esc(request.review_comment)}</p>`:''}
  <div class="toolbar"><button id="exportRequest" type="button" class="secondary">Exporter le PDF corrigé</button></div>
  <h3>Pages annotées</h3><div class="toolbar">${pages.map(page=>`<button type="button" class="secondary" data-review-page="${esc(page)}">Page ${esc(page)}</button>`).join('')}</div>
  ${request.pages.filter(row=>!isDrawing(row)).map(row=>`<p><strong>Page ${esc(row.page)}</strong> · ${esc(row.content)}</p>`).join('')}
- ${isReferent?`<p>Choisis le statut puis touche « Enregistrer le retour ».</p><form id="correctionStatus"><label for="correctionStatusValue">Statut</label><select id="correctionStatusValue">${Object.entries(correctionStatuses).map(([value,label])=>`<option value="${value}" ${value===request.status?'selected':''}>${label}</option>`).join('')}</select>
+ ${canReview?`<p>Choisis le statut puis touche « Enregistrer le retour ».</p><form id="correctionStatus"><label for="correctionStatusValue">Statut</label><select id="correctionStatusValue">${Object.entries(correctionStatuses).map(([value,label])=>`<option value="${value}" ${value===request.status?'selected':''}>${label}</option>`).join('')}</select>
  <label for="correctionReviewComment">Commentaire pour le câbleur (facultatif)</label>
  <textarea id="correctionReviewComment" rows="3" maxlength="500" placeholder="Ex. Intégré dans la rév. C">${esc(request.review_comment||'')}</textarea>
  <button>Enregistrer le retour</button><div id="correctionError" class="error" hidden></div></form>`:''}`);
@@ -2001,7 +2014,7 @@ function openCorrectionRequest(id,showScheme=false,afterSaved){
  const viewPage=page=>window.EW_PDF_EDITOR?.open({sb,document:d,user:currentUser,docUrl,initialPage:page,readOnly:true,annotationRows:request.pages,correctionAuthor:author});
  $$('[data-review-page]',m).forEach(b=>b.onclick=()=>viewPage(b.dataset.reviewPage));
  if(showScheme&&pages.length)viewPage(pages[0]);
- if(!isReferent)return;
+ if(!canReview)return;
  $('#correctionStatus',m).onsubmit=async e=>{
   e.preventDefault();
   const form=e.currentTarget,button=form.querySelector('button'),message=$('#correctionError',form);
