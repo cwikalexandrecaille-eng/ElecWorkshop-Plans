@@ -90,8 +90,12 @@ async function preparePhoto(file){
 function draw(ctx,list,w,h,photos){for(const o of list){ctx.save();ctx.lineJoin=ctx.lineCap='round';if(o.k==='white'){ctx.fillStyle='#fff';ctx.fillRect(Math.min(o.x,o.x2)*w,Math.min(o.y,o.y2)*h,Math.abs(o.x2-o.x)*w,Math.abs(o.y2-o.y)*h)}else if(o.k==='text'){ctx.fillStyle=o.color||'#30343a';setTextFont(ctx,textSize(o,w));ctx.translate(o.x*w,o.y*h);ctx.rotate(textAngle(o));ctx.fillText(o.text||'',0,0)}else if(o.k==='photo'){const image=photos?.get(o.source)?.image;if(image)ctx.drawImage(image,(o.x-o.w/2)*w,(o.y-o.h/2)*h,o.w*w,o.h*h)}else if(o.k==='folio-arrow'){drawArrow(ctx,o,w,h)}else if(o.k==='bubble'){drawBubble(ctx,o,w,h)}else if(o.k==='symbol'){renderSym(ctx,o,w,h)}else{ctx.strokeStyle=o.color||'#333';ctx.lineWidth=Math.max(1,w*(o.width||.003));if(o.k==='highlight'){ctx.globalAlpha=.35;ctx.strokeStyle=o.color||'#efc400'}ctx.beginPath();if(o.k==='pen'||o.k==='highlight'){(o.pts||[]).forEach((p,i)=>i?ctx.lineTo(p[0]*w,p[1]*h):ctx.moveTo(p[0]*w,p[1]*h))}else{ctx.moveTo(o.x*w,o.y*h);ctx.lineTo(o.x2*w,o.y2*h)}ctx.stroke()}ctx.restore()}}
 
 function bubbleBaseSize(width){return Math.max(9,width*.032)}
-function layoutBubbleText(ctx,text,w,size,scale){
- const step=size*1.25,pad=size*.55,limit=Math.min(w*.66,Math.max(size*6,w*.34*scale)),lines=[];
+function bubbleTextSize(o,width){
+ if(Number.isFinite(o.bubbleFontSize)&&o.bubbleFontSize>0)return Math.max(MIN_TEXT_SIZE,width*o.bubbleFontSize);
+ return bubbleBaseSize(width)*clamp(o.bubbleScale||1,.65,1.7);
+}
+function layoutBubbleText(ctx,text,w,size,scale,pad=size*.55){
+ const step=size*1.25,limit=Math.min(w*.66,Math.max(size*6,w*.34*scale)),lines=[];
  ctx.font='600 '+size+'px sans-serif';
  let line='';
  for(const word of String(text||'').trim().split(/\s+/)){
@@ -111,9 +115,11 @@ function layoutBubbleText(ctx,text,w,size,scale){
 function bubbleBox(ctx,o,w,h){
  const baseSize=bubbleBaseSize(w),scale=clamp(o.bubbleScale||1,.65,1.7);
  const ax=clamp(o.x)*w,ay=clamp(o.y)*h;
- let size=baseSize*scale,layout=layoutBubbleText(ctx,o.text,w,size,scale);
+ const customSize=Number.isFinite(o.bubbleFontSize)&&o.bubbleFontSize>0;
+ const padding=customSize?baseSize*scale*.55:undefined;
+ let size=bubbleTextSize(o,w),layout=layoutBubbleText(ctx,o.text,w,size,scale,padding);
  while(layout.height>h-4&&size>5){
-  size=Math.max(5,size*.85);layout=layoutBubbleText(ctx,o.text,w,size,scale);
+  size=Math.max(5,size*.85);layout=layoutBubbleText(ctx,o.text,w,size,scale,padding);
  }
  const {width,height,lines,step,pad}=layout;
  const offset=Number.isFinite(o.leaderLength)?clamp(o.leaderLength,0,.24)*w:baseSize*.85;
@@ -526,10 +532,14 @@ function refreshSelection(){
  actions.hidden=mode!=='select'||!o;
  editTextBtn.disabled=selecting||!o||!['text','bubble'].includes(o.k);
  editTextBtn.textContent=o?.k==='bubble'?'Modifier la bulle':'Modifier texte';
- if(o?.k==='text'){
-  fontSize.value=String(clamp(Math.round(textSize(o,baseW)),MIN_TEXT_SIZE,MAX_TEXT_SIZE));
+ const maxFont=bubble?Math.max(MAX_TEXT_SIZE,Math.ceil(bubbleBaseSize(baseW)*1.7)):MAX_TEXT_SIZE;
+ fontLabel.firstChild.textContent=bubble?'Texte de la bulle ':'Texte ';
+ fontSize.max=String(maxFont);
+ if(bubble||o?.k==='text'){
+  const size=bubble?bubbleTextSize(o,baseW):textSize(o,baseW);
+  fontSize.value=String(clamp(Math.round(size),MIN_TEXT_SIZE,maxFont));
   fontDisplay.textContent=fontSize.value+' px';
-  if(/^#[a-f\d]{6}$/i.test(o.color||''))color.value=o.color;
+  if(!bubble&&/^#[a-f\d]{6}$/i.test(o.color||''))color.value=o.color;
  }
  groupBtn.textContent=selecting?'Grouper ('+groupingIds.size+')':'Grouper';
  groupBtn.disabled=!o||(!selecting&&members(o).length>1);
@@ -548,8 +558,18 @@ color.onchange=()=>{
  const object=selectedText();
  if(object){object.color=color.value;mutate('Couleur du texte modifiée')}
 };
-fontSize.oninput=()=>{const px=Number(fontSize.value);fontDisplay.textContent=px+' px';const o=selected();if(mode==='select'&&o?.k==='text'){o.fontSize=px/Math.max(1,baseW);paint()}};
-fontSize.onchange=()=>{if(mode==='select'&&selected()?.k==='text')mutate('Taille du texte modifiée')};
+function fontSizeTarget(){
+ const o=selected();
+ return mode==='select'&&(o?.k==='text'||o?.k==='bubble')?o:null;
+}
+fontSize.oninput=()=>{
+ const px=Number(fontSize.value),o=fontSizeTarget();
+ fontDisplay.textContent=px+' px';
+ if(!o)return;
+ o[o.k==='bubble'?'bubbleFontSize':'fontSize']=px/Math.max(1,baseW);
+ paint();
+};
+fontSize.onchange=()=>{if(fontSizeTarget())mutate('Taille du texte modifiée')};
 editTextBtn.onclick=()=>{const o=selected();if(o&&!editTextBtn.disabled)editText(null,o)};
 groupBtn.onclick=()=>{
  const o=selected();if(!o||busy)return;
