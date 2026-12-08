@@ -519,6 +519,7 @@ async function pollChatNotices(){
 }
 function renderDirectMessages(){
  const view=$('#view'),actor=currentUser.id;
+ view.classList.add('ew-messages-view');
  const active=()=>view.isConnected&&currentUser?.id===actor&&tab==='messages';
  let inbox=[],peer=null,directory=false,lastInbox='',threadBusy=false;
  const date=value=>value?new Date(value).toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
@@ -526,7 +527,9 @@ function renderDirectMessages(){
  <div class="ew-chat"><section class="ew-chat-inbox" aria-label="Conversations">
  <button type="button" class="ew-chat-new">Nouveau message</button>
  <input class="ew-chat-search" type="search" placeholder="Rechercher un contact" aria-label="Rechercher un contact" hidden>
- <div class="ew-chat-list">Chargement…</div></section><section class="ew-chat-thread" aria-label="Conversation" hidden></section>
+ <div class="ew-chat-list">Chargement…</div></section>
+ <div class="ew-chat-placeholder">Choisis une conversation ou écris un nouveau message.</div>
+ <section class="ew-chat-thread" aria-label="Conversation" hidden></section>
  <p class="ew-chat-status" role="status"></p></div>`;
  const grid=view.querySelector('.ew-chat'),list=grid.querySelector('.ew-chat-list'),thread=grid.querySelector('.ew-chat-thread');
  const search=grid.querySelector('.ew-chat-search'),newButton=grid.querySelector('.ew-chat-new'),status=grid.querySelector('.ew-chat-status');
@@ -537,7 +540,11 @@ function renderDirectMessages(){
    <span><strong>${esc(contact.full_name)}</strong><small>${esc(directory?chatRoles[contact.role]:contact.preview)}</small></span>
    ${!directory&&contact.unread?`<b aria-label="${contact.unread} non lus">${contact.unread}</b>`:''}</button>`).join('')
    ||`<p>${directory?'Aucun contact disponible.':'Aucune conversation.'}</p>`;
-  if(html!==lastInbox){list.innerHTML=html;lastInbox=html}
+  if(html!==lastInbox){
+   const focused=list.contains(document.activeElement)?document.activeElement.dataset.peer:null,scroll=list.scrollTop;
+   list.innerHTML=html;lastInbox=html;list.scrollTop=scroll;
+   if(focused)[...list.querySelectorAll('[data-peer]')].find(button=>button.dataset.peer===focused)?.focus({preventScroll:true});
+  }
  }
  async function refreshInbox(){
   const rows=await chatRpc('inbox');
@@ -564,7 +571,7 @@ function renderDirectMessages(){
   thread.hidden=false;grid.classList.add('has-thread');status.textContent='';
   const key=actor+'/'+peer,draft=chatDrafts.get(key)||{body:'',photo:null,document_id:null,nonce:uuid()};
   if(!chatDrafts.has(key))chatDrafts.set(key,draft);
-  thread.innerHTML=`<header><button type="button" class="secondary ew-chat-back">Retour</button><h2>${esc(contact.full_name)}</h2></header>
+  thread.innerHTML=`<div class="ew-chat-thread-heading"><button type="button" class="secondary ew-chat-back">Retour</button><h2>${esc(contact.full_name)}</h2></div>
    <div class="ew-chat-history" tabindex="0"><button class="secondary ew-chat-older" type="button" hidden>Messages précédents</button><div class="ew-chat-bubbles"></div></div>
    <p class="ew-chat-restricted" ${contact.can_send?'hidden':''}>Les réglages actuels permettent de consulter cet échange.</p>
    <form class="ew-chat-compose" ${contact.can_send?'':'hidden'}>
@@ -608,10 +615,12 @@ function renderDirectMessages(){
      <time datetime="${esc(row.created_at)}">${esc(date(row.created_at))}</time></article>`;
    }).join('')||'<p>Aucun message dans cette conversation.</p>';
    if(html===previousMarkup)return;
-   const atBottom=history.scrollHeight-history.scrollTop-history.clientHeight<80,oldHeight=history.scrollHeight;
+   const oldTop=history.scrollTop,oldHeight=history.scrollHeight;
+   const atBottom=oldHeight-oldTop-history.clientHeight<80;
    bubbles.innerHTML=html;previousMarkup=html;
-   if(direction==='older')history.scrollTop+=history.scrollHeight-oldHeight;
+   if(direction==='older')history.scrollTop=oldTop+history.scrollHeight-oldHeight;
    else if(direction==='send'||atBottom)history.scrollTop=history.scrollHeight;
+   else history.scrollTop=oldTop;
   }
   bubbles.onclick=event=>{
    const link=event.target.closest('[data-chat-document]');

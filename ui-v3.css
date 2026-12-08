@@ -400,30 +400,109 @@ body .modal button{font-size:13px!important}
  #app .ew-header-actions #ew-account{display:none!important}
 }
 
-#app .ew-chat {display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,2fr);gap:14px;align-items:start}
+#app .ew-app .ew-messages-view {
+ padding-bottom:18px;
+}
+#app .ew-chat {
+ display:grid;
+ grid-template-columns:clamp(172px,28%,300px) minmax(0,1fr);
+ grid-template-rows:minmax(0,1fr) auto;
+ height:clamp(340px,calc(100dvh - 166px),920px);
+ min-width:0;
+ background:#fff;
+ border:1px solid #e1e6eb;
+ border-radius:16px;
+ overflow:hidden;
+}
 .ew-chat [hidden] {display:none!important}
-#app .ew-chat-inbox,#app .ew-chat-thread {min-width:0;background:#fff;border:1px solid #e1e6eb;border-radius:16px;padding:14px}
-#app .ew-chat-inbox>button,#app .ew-chat-search {width:100%;margin-bottom:10px}
-#app .ew-chat-list {display:grid;gap:4px}
-#app .ew-chat-contact {display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;background:#f5f7f9;color:#243347;min-width:0;min-height:54px}
+#app .ew-chat-inbox {
+ display:flex;
+ flex-direction:column;
+ gap:8px;
+ min-width:0;
+ min-height:0;
+ padding:12px;
+ border-right:1px solid #e1e6eb;
+}
+#app .ew-chat-inbox>button,#app .ew-chat-search {flex:none;width:100%;margin:0}
+#app .ew-chat-list {
+ display:flex;
+ flex-direction:column;
+ gap:4px;
+ min-height:0;
+ overflow:auto;
+ overscroll-behavior:contain;
+}
+#app .ew-chat-contact {
+ display:flex;
+ flex:none;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+ text-align:left;
+ background:#f5f7f9;
+ color:#243347;
+ min-width:0;
+ min-height:54px;
+ padding:8px 10px;
+}
 #app .ew-chat-contact[aria-current] {background:#e8f1fa;color:#204b78}
 #app .ew-chat-contact span {display:grid;gap:4px;min-width:0}
-#app .ew-chat-contact small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#app .ew-chat-contact strong,#app .ew-chat-contact small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #app .ew-chat-contact b {min-width:24px;padding:3px 6px;border-radius:20px;text-align:center;background:#204b78;color:#fff}
-#app .ew-chat-thread header {display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1px solid #e1e6eb}
-#app .ew-chat-thread h2 {margin:0;overflow-wrap:anywhere}
-#app .ew-chat-history {height:clamp(170px,47vh,560px);overflow:auto;overscroll-behavior:contain;padding:12px 0}
+#app .ew-chat-placeholder {
+ display:grid;
+ place-items:center;
+ align-content:center;
+ min-width:0;
+ padding:24px;
+ color:#516173;
+ text-align:center;
+}
+#app .ew-chat.has-thread .ew-chat-placeholder {display:none}
+#app .ew-chat-thread {
+ display:flex;
+ flex-direction:column;
+ min-height:0;
+ min-width:0;
+}
+#app .ew-chat-thread-heading {
+ display:flex;
+ flex:none;
+ align-items:center;
+ gap:12px;
+ padding:12px 16px;
+ border-bottom:1px solid #e1e6eb;
+}
+#app .ew-chat-thread-heading h2 {margin:0;min-width:0;overflow-wrap:anywhere;font-size:17px}
+#app .ew-chat-back {display:none}
+#app .ew-chat-history {
+ flex:1 1 0;
+ min-height:0;
+ overflow:auto;
+ overscroll-behavior:contain;
+ padding:14px 16px;
+}
+#app .ew-chat-older {display:block;margin:0 auto 12px}
 #app .ew-chat-bubbles {display:flex;flex-direction:column;gap:8px}
-#app .ew-chat-bubble {align-self:flex-start;max-width:86%;min-width:0;padding:9px 12px;border-radius:14px 14px 14px 4px;background:#f0f3f6;color:#233347;overflow-wrap:anywhere}
+#app .ew-chat-bubble {align-self:flex-start;max-width:min(86%,560px);min-width:0;padding:9px 12px;border-radius:14px 14px 14px 4px;background:#f0f3f6;color:#233347;overflow-wrap:anywhere}
 #app .ew-chat-bubble.is-own {align-self:flex-end;background:#e8f1fa;border-radius:14px 14px 4px 14px}
 #app .ew-chat-bubble p {margin:0;white-space:pre-wrap}
 #app .ew-chat-bubble time {display:block;margin-top:4px;color:#516173;font-size:11px}
 #app .ew-chat-bubble img {display:block;max-width:100%;max-height:290px;object-fit:contain;border-radius:8px}
 #app .ew-chat-bubble a {display:block;font-weight:650;margin-top:4px}
-#app .ew-chat-compose textarea {display:block;width:100%;box-sizing:border-box;resize:vertical;font-size:16px}
+#app .ew-chat-compose {
+ flex:none;
+ min-width:0;
+ padding:10px 16px;
+ border-top:1px solid #e1e6eb;
+}
+#app .ew-chat-compose textarea {display:block;width:100%;min-height:56px;max-height:116px;box-sizing:border-box;resize:vertical;font-size:16px}
 #app .ew-chat-compose .toolbar,#app .ew-chat-attachments {display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#app .ew-chat-attachments:empty {display:none}
 #app .ew-chat-compose button[type=submit] {margin-left:auto}
-#app .ew-chat-status {grid-column:1/-1;margin:0;color:#912b2b}
+#app .ew-chat-restricted {flex:none;margin:0;padding:12px 16px;border-top:1px solid #e1e6eb;color:#516173}
+#app .ew-chat-status {grid-column:1/-1;margin:0;padding:6px 12px;color:#912b2b;border-top:1px solid #e1e6eb}
 #app .ew-chat-status:empty {display:none}
 .ew-chat-settings fieldset {border:1px solid #e1e6eb;border-radius:12px;padding:12px}
 .ew-chat-settings label {display:flex;align-items:center;gap:10px;padding:8px 0}
@@ -433,10 +512,12 @@ body .modal button{font-size:13px!important}
 @media (max-width:760px) {
  #app .ew-app .ew-bottom-nav[style*="--ew-nav-items"] {grid-template-columns:repeat(var(--ew-nav-items),minmax(0,1fr))!important}
  #app .ew-app .ew-bottom-nav[style*="--ew-nav-items"] span {white-space:normal!important;text-align:center;font-size:9px!important;line-height:1.12}
- #app .ew-chat {display:block}
- #app .ew-chat.has-thread .ew-chat-inbox {display:none}
- #app .ew-chat-thread {padding:10px}
- #app .ew-chat-history {height:clamp(155px,40dvh,520px)}
+ #app .ew-app .ew-messages-view {padding-bottom:calc(88px + env(safe-area-inset-bottom))!important}
+ #app .ew-chat {grid-template-columns:minmax(0,1fr);height:clamp(300px,calc(100dvh - 235px - env(safe-area-inset-bottom)),720px)}
+ #app .ew-chat-inbox {border-right:0}
+ #app .ew-chat-placeholder,#app .ew-chat.has-thread .ew-chat-inbox {display:none}
+ #app .ew-chat-back {display:inline-flex}
+ #app .ew-chat-thread-heading,#app .ew-chat-history,#app .ew-chat-compose {padding-inline:10px}
 }
 
 [data-offline-document][hidden] {display:none!important}
