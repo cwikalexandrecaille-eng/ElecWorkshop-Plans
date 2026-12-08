@@ -1638,11 +1638,22 @@ function renderAnnotations(filter='open'){
    note.legacyReport?{id:'report:'+note.legacyReport.cabinet_id,filename:'Sans plan associé',cabinet_id:note.legacyReport.cabinet_id}:null
   );
   if(!document)continue;
-  if(!plans.has(document.id))plans.set(document.id,{document,count:0,pages:new Map()});
+  if(!plans.has(document.id))plans.set(document.id,{document,count:0,pages:new Map(),otherPages:new Map(),summaries:new Map()});
   const group=plans.get(document.id),page=Number(note.page)||0;
   if(!group.pages.has(page))group.pages.set(page,[]);
   group.pages.get(page).push(note);
   group.count++;
+  const request=annotationRequest(note);
+  if(request||isDrawing(note)){
+   const key=request?.id||'drawing:'+note.author_id+':'+note.visibility;
+   if(!group.summaries.has(key))group.summaries.set(key,{document,request,pages:new Map()});
+   const summary=group.summaries.get(key);
+   if(!summary.pages.has(page))summary.pages.set(page,[]);
+   summary.pages.get(page).push(note);
+  }else{
+   if(!group.otherPages.has(page))group.otherPages.set(page,[]);
+   group.otherPages.get(page).push(note);
+  }
  }
  const renderNote=note=>{
   const label=isDrawing(note)?'Correction graphique':String(note.content||'');
@@ -1652,21 +1663,37 @@ function renderAnnotations(filter='open'){
  };
  const canEdit=d=>hasPermission('annotate')&&canAccessDocument(d);
  const ownPageNotes=notes=>notes.filter(note=>!note.legacyReport&&note.author_id===currentUser.id&&isActiveAnnotation(note));
- function renderPage(document,page,notes){
-  const own=ownPageNotes(notes);
+ const sortedPages=pages=>[...pages].sort(([a],[b])=>a-b);
+ function renderPageActions(document,page,notes,includeView=true){
   const pageAttr=`data-annotation-document="${esc(document.id)}" data-annotation-page="${page}"`;
+  return `<div class="ew-annotation-page-actions">
+   ${includeView&&page?`<button type="button" class="secondary" data-annotation-action="view" ${pageAttr}>Ouvrir cette page</button>`:''}
+   ${page&&canEdit(document)?`<button type="button" class="secondary" data-annotation-action="edit" ${pageAttr}>Modifier</button>`:''}
+   ${filter!=='closed'&&canEdit(document)&&ownPageNotes(notes).length?`<button type="button" class="danger" data-annotation-action="delete" ${pageAttr}>Supprimer</button>`:''}
+  </div>`;
+ }
+ function renderPage(document,page,notes,showNotes=true,includeView=true){
   return `<section class="ew-annotation-page">
    <div class="ew-annotation-page-head"><h2>${page?'Page '+page:'Sans numéro de page'}</h2>
-    <div class="ew-annotation-page-actions">
-     ${page?`<button type="button" class="secondary" data-annotation-action="view" ${pageAttr}>Ouvrir cette page</button>`:''}
-     ${page&&canEdit(document)?`<button type="button" class="secondary" data-annotation-action="edit" ${pageAttr}>Modifier</button>`:''}
-     ${filter!=='closed'&&canEdit(document)&&own.length?`<button type="button" class="danger" data-annotation-action="delete" ${pageAttr}>Supprimer</button>`:''}
-    </div>
+    ${renderPageActions(document,page,notes,includeView)}
    </div>
-   ${notes.map(renderNote).join('')}
+   ${showNotes?notes.map(renderNote).join(''):''}
   </section>`;
  }
- const renderPlan=({document,count,pages})=>{
+ const summaryButtons=new Map();
+ function renderSummary(key,{document,request,pages}){
+  const notes=[...pages.values()].flat(),first=notes[0];
+  const label=notes.some(isDrawing)?'Correction graphique':'Annotations partagées';
+  const author=request?correctionAuthor(request):data.profiles.find(p=>p.id===first.author_id)?.full_name;
+  const pageLabel=pages.size===1?'Page '+pages.keys().next().value:pages.size+' pages';
+  const context=[pageLabel,first.visibility==='personal'?'Personnelle':author,annotationStatusLabel(first)].filter(Boolean).join(' · ');
+  const id=document.id+'/'+key;
+  summaryButtons.set(id,{document,request,pages});
+  return `<button type="button" class="ew-annotation-note" data-annotation-summary="${esc(id)}">
+   <span><strong>${label}</strong><small>${esc(context)}</small></span>${ewIcon('chevron',16)}
+  </button>`;
+ }
+ const renderPlan=({document,count,pages,otherPages,summaries})=>{
   const context=[cabinetName(document.cabinet_id),document.revision?'Rév. '+String(document.revision).toUpperCase():''].filter(Boolean).join(' · ');
   const pageCount=[...pages.keys()].filter(Boolean).length;
   return `<details class="ew-folder-group ew-annotation-plan" data-annotation-plan="${esc(document.id)}" ${openAnnotationPlans.has(document.id)?'open':''}>
@@ -1674,7 +1701,7 @@ function renderAnnotations(filter='open'){
     <span class="ew-annotation-summary"><strong>${esc(document.filename)}</strong><small>${esc(context)}</small></span>
     <span class="ew-annotation-count">${pageCount?`${pageCount} page${pageCount===1?'':'s'} · `: ''}${count} annotation${count===1?'':'s'}</span>
    </summary>
-   <div class="ew-annotation-pages">${[...pages].sort(([a],[b])=>a-b).map(([page,notes])=>renderPage(document,page,notes)).join('')}</div>
+   <div class="ew-annotation-pages">${[...summaries].map(([key,summary])=>renderSummary(key,summary)).join('')}${sortedPages(otherPages).map(([page,notes])=>renderPage(document,page,notes)).join('')}</div>
   </details>`;
  };
  const empty=filter==='closed'?'Aucune annotation traitée.':filter==='all'?'Aucune annotation pour le moment.':'Aucune annotation à traiter.';
@@ -1690,25 +1717,55 @@ function renderAnnotations(filter='open'){
   data.annotations=annotations;data.correction_requests=requests;
   if(tab==='annotations')renderAnnotations(filter);
  }
- $$('[data-annotation-action]',view).forEach(button=>button.onclick=async()=>{
-  const group=plans.get(button.dataset.annotationDocument),page=Number(button.dataset.annotationPage);
-  if(!group||!group.pages.has(page))return;
-  const {document}=group,action=button.dataset.annotationAction;
-  if(action==='view'){await openCorrections(document.id,page);return}
-  if(!canEdit(document))return;
-  const own=ownPageNotes(group.pages.get(page));
+ function bindPageActions(scope,groups,onChange=()=>{}){
+  $$('[data-annotation-action]',scope).forEach(button=>button.onclick=async()=>{
+   const group=groups.get(button.dataset.annotationDocument),page=Number(button.dataset.annotationPage);
+   if(!group||!group.pages.has(page))return;
+   const {document}=group,action=button.dataset.annotationAction;
+   if(action==='view'){await openCorrections(document.id,page);return}
+   if(!canEdit(document))return;
+   const own=ownPageNotes(group.pages.get(page));
+   button.disabled=true;
+   try{
+    if(action==='edit'){
+     const initialVisibility=own.length&&own.every(n=>n.visibility==='personal')?'personal':'shared';
+     await window.EW_OFFLINE.onlineEditor(document,()=>{onChange();refreshAnnotationsList().catch(error)},{initialPage:page,initialVisibility});
+    }else if(action==='delete'&&own.length&&confirm('Supprimer '+(own.length===1?'ta modification':'tes modifications')+' sur la page '+page+' de ce schéma ?')){
+     const expected=own.map(({id,content,status})=>({id,content,status}));
+     const removed=await window.EW_OFFLINE.clearPageAnnotations(document,page,expected);
+     data.annotations=data.annotations.filter(note=>!removed.has(note.id));
+     onChange();
+     if(tab==='annotations')renderAnnotations(filter);
+     alertBox('Modifications supprimées sur la page '+page+'.');
+    }
+   }catch(err){error(err)}finally{button.disabled=false}
+  });
+ }
+ bindPageActions(view,new Map([...plans].map(([id,group])=>[id,{...group,pages:group.otherPages}])));
+ $$('[data-annotation-summary]',view).forEach(button=>button.onclick=async()=>{
+  const summary=summaryButtons.get(button.dataset.annotationSummary);
+  if(!summary)return;
+  const {document,request,pages}=summary,groups=new Map([[document.id,summary]]);
+
+  if(!request){
+   const dialog=modal(`<h2>${esc(document.filename)} · Rév. ${esc(document.revision)}</h2><h3>Pages annotées</h3>
+    ${sortedPages(pages).map(([page,notes])=>renderPage(document,page,notes)).join('')}`);
+   bindPageActions(dialog,groups,()=>dialog.remove());
+   $$('[data-annotation]',dialog).forEach(item=>item.onclick=()=>{
+    dialog.remove();
+    openAnnotationDetails(entries.get(item.dataset.annotation),()=>renderAnnotations(filter));
+   });
+   return;
+  }
   button.disabled=true;
   try{
-   if(action==='edit'){
-    const initialVisibility=own.length&&own.every(n=>n.visibility==='personal')?'personal':'shared';
-    await window.EW_OFFLINE.onlineEditor(document,()=>{refreshAnnotationsList().catch(error)},{initialPage:page,initialVisibility});
-   }else if(action==='delete'&&own.length&&confirm('Supprimer '+(own.length===1?'ta modification':'tes modifications')+' sur la page '+page+' de ce schéma ?')){
-    const expected=own.map(({id,content,status})=>({id,content,status}));
-    const removed=await window.EW_OFFLINE.clearPageAnnotations(document,page,expected);
-    data.annotations=data.annotations.filter(note=>!removed.has(note.id));
-    if(tab==='annotations')renderAnnotations(filter);
-    alertBox('Modifications supprimées sur la page '+page+'.');
-   }
+   data.correction_requests=await q('correction_requests');
+   openCorrectionRequest(request.id,false,()=>renderAnnotations(filter),dialog=>{
+    if(!canEdit(document))return;
+    const slot=$('[data-correction-page-tools]',dialog);
+    slot.innerHTML=`<details class="ew-annotation-pages"><summary>Actions par page</summary>${sortedPages(pages).map(([page,notes])=>renderPage(document,page,notes,false,false)).join('')}</details>`;
+    bindPageActions(slot,groups,()=>dialog.remove());
+   });
   }catch(err){error(err)}finally{button.disabled=false}
  });
  $$('[data-annotation]',view).forEach(button=>button.onclick=()=>openAnnotationDetails(entries.get(button.dataset.annotation),()=>renderAnnotations(filter)));
@@ -1993,7 +2050,7 @@ function renderRecycleBin(){
 }
 const correctionStatuses={unseen:'Pas encore vu',progress:'En cours',done:'Réalisé'};
 function correctionAuthor(request){return request?.author_name||data.profiles.find(p=>p.id===request?.author_id)?.full_name||''}
-function openCorrectionRequest(id,showScheme=false,afterSaved){
+function openCorrectionRequest(id,showScheme=false,afterSaved,bindPageTools){
  const request=data.correction_requests.find(r=>r.id===id);
  const d=data.documents.find(doc=>doc.id===request?.document_id);
  if(!request||!d){alertBox('Cette demande de correction est indisponible.',true);return}
@@ -2005,6 +2062,7 @@ function openCorrectionRequest(id,showScheme=false,afterSaved){
  ${!canReview&&request.review_comment?`<p class="ew-review-comment"><strong>Retour sur la correction</strong><br>${esc(request.review_comment)}</p>`:''}
  <div class="toolbar"><button id="exportRequest" type="button" class="secondary">Exporter le PDF corrigé</button></div>
  <h3>Pages annotées</h3><div class="toolbar">${pages.map(page=>`<button type="button" class="secondary" data-review-page="${esc(page)}">Page ${esc(page)}</button>`).join('')}</div>
+ ${bindPageTools?'<div data-correction-page-tools></div>':''}
  ${request.pages.filter(row=>!isDrawing(row)).map(row=>`<p><strong>Page ${esc(row.page)}</strong> · ${esc(row.content)}</p>`).join('')}
  ${canReview?`<p>Choisis le statut puis touche « Enregistrer le retour ».</p><form id="correctionStatus"><label for="correctionStatusValue">Statut</label><select id="correctionStatusValue">${Object.entries(correctionStatuses).map(([value,label])=>`<option value="${value}" ${value===request.status?'selected':''}>${label}</option>`).join('')}</select>
  <label for="correctionReviewComment">Commentaire pour le câbleur (facultatif)</label>
@@ -2013,6 +2071,7 @@ function openCorrectionRequest(id,showScheme=false,afterSaved){
  $('#exportRequest',m).onclick=e=>exportAnnotated(e.currentTarget,d,request.pages);
  const viewPage=page=>window.EW_PDF_EDITOR?.open({sb,document:d,user:currentUser,docUrl,initialPage:page,readOnly:true,annotationRows:request.pages,correctionAuthor:author});
  $$('[data-review-page]',m).forEach(b=>b.onclick=()=>viewPage(b.dataset.reviewPage));
+ bindPageTools?.(m);
  if(showScheme&&pages.length)viewPage(pages[0]);
  if(!canReview)return;
  $('#correctionStatus',m).onsubmit=async e=>{
