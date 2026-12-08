@@ -84,7 +84,7 @@ function hasPermission(key,person=profile){
 }
 function isLimited(person=profile){return !!person&&!isManager(person)&&Array.isArray(person.allowed_affair_ids)}
 function isSiteView(){return profile?.role==='terrain'&&isLimited()}
-function canOpenReportsAndBackup(){return !!profile?.active&&!['terrain','cableur'].includes(profile.role)}
+function canOpenBackup(){return !!profile?.active&&!['terrain','cableur'].includes(profile.role)}
 function hasMySites(){return profile?.active&&Object.hasOwn(roleNames,profile.role)}
 function canAccessDocument(doc){
  if(!isLimited())return true;
@@ -696,14 +696,13 @@ function renderDirectMessages(){
 
 function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  const nav=isSiteView()?[['home','cabinet','Mes chantiers'],['annotations','pen','Mes corrections'],['notifications','bell','Notifications'],['messages','message','Messages'],['account','user','Compte']]:[['home','home',hasMySites()?'Mes chantiers':'Accueil'],['folders','folder','Dossiers'],...(profile.role==='terrain'?[]:[['documents','file','Documents']]),['annotations','pen','Annotations'],['messages','message','Messages'],['account','user','Compte']];
- const managementPages=canOpenReportsAndBackup();
+ const managementPages=canOpenBackup();
  const extra=isSiteView()?[]:[
-  ...(managementPages?[['reports','message','Signalements']]:[]),
   ['notifications','bell','Notifications'],
   ...(managementPages?[['backup','database','Sauvegardes']]:[]),
   ...(canManageAccounts()?[['accounts','users','Utilisateurs']]:[])
  ];
- if((!managementPages&&['reports','backup'].includes(tab))||
+ if((!managementPages&&tab==='backup')||
     (isSiteView()&&!nav.some(item=>item[0]===tab)&&tab!=='offline'))tab='home';
  const tabs=[...nav,...extra],selected=tabs.find(x=>x[0]===tab)||nav[0],notifCount=data.notifications.filter(n=>n.recipient_id===currentUser.id&&!n.is_read&&!notificationTreated(n)).length;
  main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWork</strong><small>Plan</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWork</strong> Plan</span></div><div class="ew-header-actions"><button type="button" class="ew-icon-button" id="ew-refresh" aria-label="Rafraîchir" title="Rafraîchir">${ewIcon("refresh",22)}</button><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav${profile.role==='terrain'?' ew-site-nav':''}" aria-label="Navigation principale" style="--ew-nav-items:${nav.length}">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
@@ -711,7 +710,7 @@ function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  $('#ew-refresh').onclick=event=>refreshWorkspace(event.currentTarget);
  $('#ew-search-open').onclick=openSearch;$('#ew-scan').onclick=openScanner;
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
- const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:renderAnnotations,messages:renderDirectMessages,account:renderAccount,reports:renderReports,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
+ const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:()=>{renderAnnotations();refreshNotificationList()},messages:renderDirectMessages,account:renderAccount,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
 const roleWritableTables=new Set(['clients','end_clients','affairs','cabinets','documents','annotations','correction_requests','reports','notifications','direct_messages','affair_messages','affair_followers','my_active_affairs']);
 function profileViewRows(person,workspace,people){
@@ -844,10 +843,13 @@ function createRoleClient(){
  const failure=message=>({error:{message}});
  const blocked=()=>failure('Cette action est indisponible dans le profil fictif.');
  const changes=(table,put,remove=[])=>{
-  const removed=new Set(remove),next=new Map((data[table]||[]).filter(row=>!removed.has(row.id)).map(row=>[row.id,row]));
+  const before=data[table]||[],removed=new Set(remove),next=new Map(before.filter(row=>!removed.has(row.id)).map(row=>[row.id,row]));
   for(const row of put)next.set(row.id,row);
   data[table]=[...next.values()];
   send('ew-view-changes',{table,put,remove});
+  if(table==='annotations'){
+   for(const documentId of new Set([...put,...before.filter(row=>removed.has(row.id))].filter(row=>row.visibility==='shared').map(row=>row.document_id)))syncFakeRequest(documentId);
+  }
  };
  const stamp=()=>new Date().toISOString();
  const newRow=value=>({id:uuid(),created_at:stamp(),...value});
@@ -855,6 +857,19 @@ function createRoleClient(){
  const notify=(recipient,kind,body,url)=>{
   if(recipient)changes('notifications',[newRow({recipient_id:recipient,kind,body,url,is_read:false})]);
  };
+ function syncFakeRequest(documentId){
+  if(!hasPermission('send'))return;
+  const document=documentById(documentId);
+  const referent=affairById(cabinetById(document?.cabinet_id)?.affair_id)?.referent_id;
+  if(!referent)return;
+  const pages=annotations(documentId).filter(row=>row.author_id===currentUser.id&&row.visibility==='shared'&&row.status!=='closed'&&hasAnnotationContent(row));
+  const existing=data.correction_requests.find(r=>r.document_id===documentId&&r.author_id===currentUser.id);
+  if(JSON.stringify(existing?.pages)===JSON.stringify(pages)||(!existing&&!pages.length))return;
+  const request={...existing||newRow({document_id:documentId,author_id:currentUser.id}),author_name:profile.full_name,referent_id:referent,
+   pages,status:pages.length?'unseen':'done',submitted_at:stamp()};
+  changes('correction_requests',[request]);
+  if(pages.length&&referent!==currentUser.id)notify(referent,'correction_schema',document.filename,'?correction='+request.id);
+ }
  function rpc(name,args){
   if(name==='direct_chat')return fakeChat(args.p_action,args.p_args,changes);
   const document=documentById(args.p_document||args.p_document_id||args.p_id);
@@ -876,14 +891,7 @@ function createRoleClient(){
    changes('annotations',[],removed);return {data:removed};
   }
   if(name==='submit_corrections'&&document&&hasPermission('send')){
-   const pages=annotations(document.id).filter(row=>row.author_id===currentUser.id&&row.visibility==='shared'&&isActiveAnnotation(row));
-   if(!pages.length)return failure('Aucune correction partagée à envoyer.');
-   const referent=affairById(cabinetById(document.cabinet_id)?.affair_id)?.referent_id;
-   if(!referent)return failure('Aucun référent n’est affecté à cette affaire.');
-   const request=newRow({document_id:document.id,author_id:currentUser.id,author_name:profile.full_name,referent_id:referent,pages,status:'unseen',submitted_at:stamp()});
-   changes('correction_requests',[request]);
-   notify(referent,'correction_schema',document.filename,'?correction='+request.id);
-   return {data:request.id};
+   syncFakeRequest(document.id);return {data:null};
   }
   if(name==='set_correction_status'&&hasPermission('review')){
    const request=data.correction_requests.find(row=>row.id===args.p_id&&row.referent_id===currentUser.id);
@@ -1473,13 +1481,18 @@ function orderedDocuments(rows){
  return rows.slice().sort((a,b)=>Number(b.status==='published')-Number(a.status==='published')||date(b)-date(a)||String(b.revision||'').localeCompare(String(a.revision||''),'fr',{numeric:true,sensitivity:'base'})||String(a.id).localeCompare(String(b.id)));
 }
 function annotationRequest(n){
- if(n.visibility!=='shared'||!isDrawing(n))return null;
+ if(n.visibility!=='shared'||n.legacyReport)return null;
  return data.correction_requests.find(r=>r.document_id===n.document_id&&r.author_id===n.author_id&&Array.isArray(r.pages)&&r.pages.some(saved=>Number(saved.page)===Number(n.page)&&saved.content===n.content&&(!saved.id||saved.id===n.id)&&(!saved.visibility||saved.visibility===n.visibility)))||null;
 }
-function annotationTreated(n){const request=annotationRequest(n);return request?request.status==='done':n.status==='closed'}
+function historicalReport(note){return note.legacyReport||data.reports.find(report=>report.annotation_id===note.id)}
+const historicalReportStatuses={open:'Pas encore vu',progress:'En cours',accepted:'Accepté',rejected:'Refusé',closed:'Réalisé'};
+function annotationTreated(n){
+ const request=annotationRequest(n),report=historicalReport(n);
+ return request?request.status==='done':report?['closed','rejected'].includes(report.status):n.status==='closed';
+}
 function annotationStatusLabel(n){
- const request=annotationRequest(n);
- return request?correctionStatuses[request.status]:(n.status==='closed'?'Traitée':'À traiter');
+ const request=annotationRequest(n),report=historicalReport(n);
+ return request?correctionStatuses[request.status]:report?historicalReportStatuses[report.status]:n.status==='closed'?'Traitée':'À traiter';
 }
 async function openAnnotationDetails(id,afterSaved){
  try{
@@ -1487,9 +1500,27 @@ async function openAnnotationDetails(id,afterSaved){
   const note=typeof id==='object'?id:data.annotations.find(n=>n.id===id);if(!note)return;
   const request=annotationRequest(note);
   if(request){openCorrectionRequest(request.id,false,afterSaved);return}
-  const d=data.documents.find(doc=>doc.id===note.document_id);if(!d)return;
-  const m=modal(`<h2>${esc(d.filename)} · Rév. ${esc(d.revision)}</h2><p>Page ${esc(note.page)} · ${esc(annotationStatusLabel(note))}</p>${isDrawing(note)?'<p>Ces corrections ne correspondent à aucune demande envoyée. Leur auteur doit les enregistrer puis les envoyer au référent pour permettre le suivi.</p>':`<p>${esc(note.content)}</p><p>Cette annotation n’a pas de demande de correction associée.</p>`}<button type="button" class="secondary" data-view-annotation>Voir le schéma</button>`);
-  $('[data-view-annotation]',m).onclick=()=>openCorrections(d.id,note.page);
+  const d=documentById(note.document_id),report=historicalReport(note);
+  if(!d&&!report)return;
+  const canReview=report&&canReviewReport(report);
+  const review=canReview?`<form data-history-review><label for="history-status">Statut</label><select id="history-status">
+   ${['open','progress','closed',...(report.status==='accepted'||report.status==='rejected'?[report.status]:[])].map(value=>`<option value="${value}" ${report.status===value?'selected':''}>${historicalReportStatuses[value]}</option>`).join('')}
+   </select><button>Enregistrer le statut</button><p class="error" hidden></p></form>`:'';
+  const m=modal(`<h2>${esc(d?.filename||report.title)}</h2><p>${note.page?'Page '+esc(note.page)+' · ':''}${esc(annotationStatusLabel(note))}</p>
+   ${report?`<p><strong>${esc(report.title)}</strong></p><p>${isDrawing({content:report.body})?'Correction graphique':esc(report.body)}</p>`:isDrawing(note)?'<p>Correction graphique partagée sur ce plan.</p>':`<p>${esc(note.content)}</p>`}
+   ${d?`<button type="button" class="secondary" data-view-annotation>Voir le schéma</button>`:''}${review}`);
+  if(d)$('[data-view-annotation]',m).onclick=()=>openCorrections(d.id,note.page||1);
+  if(canReview)$('[data-history-review]',m).onsubmit=async event=>{
+   event.preventDefault();
+   const form=event.currentTarget,button=$('button',form),status=$('.error',form);
+   button.disabled=true;status.hidden=true;
+   try{
+    const changed=await update('reports',{status:$('#history-status',form).value},report.id);
+    data.reports=data.reports.map(row=>row.id===report.id?changed:row);
+    m.remove();await afterSaved?.();
+   }catch(err){status.textContent=err.message;status.hidden=false}
+   finally{button.disabled=false}
+  };
  }catch(err){error(err)}
 }
 function hasAnnotationContent(n){
@@ -1498,8 +1529,8 @@ function hasAnnotationContent(n){
 }
 function isActiveAnnotation(n){return hasAnnotationContent(n)&&!annotationTreated(n)}
 function annotationRows(rows,filter){return rows.filter(n=>hasAnnotationContent(n)&&(filter==='all'||(filter==='closed'?annotationTreated(n):!annotationTreated(n))));}
-function annotationFilters(rows,filter){
- return `<div class="toolbar" role="group" aria-label="Filtrer les annotations">${[['open','À traiter'],['closed','Traitées'],['all','Toutes']].map(([value,label])=>`<button type="button" class="${value===filter?'':'secondary'}" data-note-filter="${value}" aria-pressed="${value===filter}">${label} (${annotationRows(rows,value).length})</button>`).join('')}</div>`;
+function annotationFilters(rows,filter,includeAll=true){
+ return `<div class="toolbar" role="group" aria-label="Filtrer les annotations">${[['open','À traiter'],['closed','Traitées'],...(includeAll?[['all','Toutes']]:[])].map(([value,label])=>`<button type="button" class="${value===filter?'':'secondary'}" data-note-filter="${value}" aria-pressed="${value===filter}">${label} (${annotationRows(rows,value).length})</button>`).join('')}</div>`;
 }
 function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogueOnly)return renderSiteCabinet();tab='folders';render();const c=cabinetById(selectedCabinet);if(!c)return;const a=affairById(c.affair_id),cl=data.clients.find(x=>x.id===a?.client_id),docs=orderedDocuments(data.documents.filter(x=>x.cabinet_id===c.id)),siblings=data.cabinets.filter(x=>x.affair_id===c.affair_id),container=$('#view');
  const nameOfStatus=s=>({published:'publié',archived:'archivé',draft:'brouillon',trashed:'corbeille'}[s]||s);
@@ -1508,7 +1539,7 @@ function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogu
  <section class="card" aria-label="Armoires de cette affaire"><h2>Armoires de cette affaire (${siblings.length})</h2><div class="toolbar">${siblings.map(item=>`<button type="button" class="secondary" data-affair-cabinet="${esc(item.id)}" ${item.id===c.id?'disabled aria-current="true"':''}>${esc(item.name)}</button>`).join('')}</div>${a&&isCreator()?'<div class="toolbar"><button type="button" id="addAffairCabinet">+ Ajouter une armoire à cette affaire</button></div>':''}</section>
  ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button type="button" id="openLabel">${ewIcon('qr',27)}<strong>Étiquette QR</strong><span>Aperçu et export</span></button></div></section>
  <section class="ew-section ew-doc-section"><div class="ew-section-header"><h2>${ewIcon('file',22)} Documents</h2>${hasPermission('upload')?'<button id="upload">+ Ajouter un document</button>':''}</div><div class="ew-doc-list" id="cDocs"></div></section>
- <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>isActiveAnnotation(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button>${canOpenReportsAndBackup()?`<button id="seeReports">${ewIcon('message',21)}<span>Signalements</span><small>${data.reports.filter(r=>r.cabinet_id===c.id).length}</small>${ewIcon('chevron',18)}</button>`:''}</section>`;
+ <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>isActiveAnnotation(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button></section>`;
  makeQr($('#qr'),publicUrl(c),154);$('#publicLink').href=publicUrl(c);
  $('#back').onclick=renderFolders;$('#openLabel').onclick=()=>openLabelEditor(c);
  if($('#addAffairCabinet'))$('#addAffairCabinet').onclick=()=>openAddCabinet(a);
@@ -1539,7 +1570,7 @@ function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogu
   $('#trashCabinet',m).onclick=()=>changeTrash('cabinet',c.id,c.name,true,()=>m.remove());
   $('#trashAffair',m).onclick=()=>changeTrash('affair',a.id,a.name,true,()=>m.remove());
  };
- $('#seeAnnotations').onclick=()=>{tab='annotations';render()};$('#seeReports')?.addEventListener('click',()=>{tab='reports';render()});
+ $('#seeAnnotations').onclick=()=>{tab='annotations';render()};
  bindAffairActions(container);
  $('#cDocs').innerHTML=docs.map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',31)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">Rév. ${esc(String(d.revision||'').toUpperCase())} · ${fmt(d.created_at)}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${nameOfStatus(d.status)}</span>${offlineIndicator(d)}<div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}${isManager()?`<button class="secondary" data-trash="${d.id}">Supprimer</button>`:''}</div></div></div>`).join('')||'<p class="ew-empty">Aucun PDF pour le moment. Le QR code fonctionne déjà.</p>';
  $$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));bindPublishButtons(container);refreshOfflineIndicators(container);$$('[data-trash]').forEach(b=>b.onclick=()=>{const doc=docs.find(d=>d.id===b.dataset.trash);if(doc)changeTrash('document',doc.id,doc.filename,true,renderCabinet)})}
@@ -1581,14 +1612,21 @@ async function openCorrections(id,page){const d=documentById(id);if(!d)return;re
 const openAnnotationPlans=new Set();
 function renderAnnotations(filter='open'){
  const view=$('#view');
- const all=data.annotations.filter(n=>!isSiteView()||n.author_id===currentUser.id)
-  .sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
- const plans=new Map(),documents=new Map(data.documents.map(d=>[d.id,d]));
+ const ownOnly=isSiteView();
+ const notes=data.annotations.filter(n=>(!ownOnly||n.author_id===currentUser.id)&&hasAnnotationContent(n));
+ const byId=new Map(notes.map(n=>[n.id,n]));
+ const all=[...notes,...data.reports.filter(r=>(!ownOnly||r.author_id===currentUser.id)&&!byId.has(r.annotation_id)).map(r=>({
+  id:'report:'+r.id,document_id:r.document_id,author_id:r.author_id,page:0,content:r.title,visibility:'shared',created_at:r.created_at,legacyReport:r
+ }))].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+ const entries=new Map(all.map(n=>[n.id,n]));
+ const plans=new Map();
  for(const note of annotationRows(all,filter)){
-  const document=documents.get(note.document_id);
+  const document=documentById(note.document_id)||(
+   note.legacyReport?{id:'report:'+note.legacyReport.cabinet_id,filename:'Sans plan associé',cabinet_id:note.legacyReport.cabinet_id}:null
+  );
   if(!document)continue;
   if(!plans.has(document.id))plans.set(document.id,{document,count:0,pages:new Map()});
-  const group=plans.get(document.id),page=Math.max(1,Number(note.page)||1);
+  const group=plans.get(document.id),page=Number(note.page)||0;
   if(!group.pages.has(page))group.pages.set(page,[]);
   group.pages.get(page).push(note);
   group.count++;
@@ -1600,15 +1638,15 @@ function renderAnnotations(filter='open'){
   </button>`;
  };
  const canEdit=d=>hasPermission('annotate')&&canAccessDocument(d);
- const ownPageNotes=notes=>notes.filter(note=>note.author_id===currentUser.id&&isActiveAnnotation(note));
+ const ownPageNotes=notes=>notes.filter(note=>!note.legacyReport&&note.author_id===currentUser.id&&isActiveAnnotation(note));
  function renderPage(document,page,notes){
   const own=ownPageNotes(notes);
   const pageAttr=`data-annotation-document="${esc(document.id)}" data-annotation-page="${page}"`;
   return `<section class="ew-annotation-page">
-   <div class="ew-annotation-page-head"><h2>Page ${page}</h2>
+   <div class="ew-annotation-page-head"><h2>${page?'Page '+page:'Sans numéro de page'}</h2>
     <div class="ew-annotation-page-actions">
-     <button type="button" class="secondary" data-annotation-action="view" ${pageAttr}>Ouvrir cette page</button>
-     ${canEdit(document)?`<button type="button" class="secondary" data-annotation-action="edit" ${pageAttr}>Modifier</button>`:''}
+     ${page?`<button type="button" class="secondary" data-annotation-action="view" ${pageAttr}>Ouvrir cette page</button>`:''}
+     ${page&&canEdit(document)?`<button type="button" class="secondary" data-annotation-action="edit" ${pageAttr}>Modifier</button>`:''}
      ${filter!=='closed'&&canEdit(document)&&own.length?`<button type="button" class="danger" data-annotation-action="delete" ${pageAttr}>Supprimer</button>`:''}
     </div>
    </div>
@@ -1617,17 +1655,18 @@ function renderAnnotations(filter='open'){
  }
  const renderPlan=({document,count,pages})=>{
   const context=[cabinetName(document.cabinet_id),document.revision?'Rév. '+String(document.revision).toUpperCase():''].filter(Boolean).join(' · ');
+  const pageCount=[...pages.keys()].filter(Boolean).length;
   return `<details class="ew-folder-group ew-annotation-plan" data-annotation-plan="${esc(document.id)}" ${openAnnotationPlans.has(document.id)?'open':''}>
    <summary>${ewIcon('chevron',16)}${ewIcon('file',19)}
     <span class="ew-annotation-summary"><strong>${esc(document.filename)}</strong><small>${esc(context)}</small></span>
-    <span class="ew-annotation-count">${count} annotation${count===1?'':'s'}</span>
+    <span class="ew-annotation-count">${pageCount?`${pageCount} page${pageCount===1?'':'s'} · `: ''}${count} annotation${count===1?'':'s'}</span>
    </summary>
    <div class="ew-annotation-pages">${[...pages].sort(([a],[b])=>a-b).map(([page,notes])=>renderPage(document,page,notes)).join('')}</div>
   </details>`;
  };
  const empty=filter==='closed'?'Aucune annotation traitée.':filter==='all'?'Aucune annotation pour le moment.':'Aucune annotation à traiter.';
  view.innerHTML=`<div class="ew-screen-title"><div><h1>Annotations</h1></div></div>
-  ${annotationFilters(all,filter)}<div class="ew-annotation-plans">${[...plans.values()].map(renderPlan).join('')||`<p class="ew-empty">${empty}</p>`}</div>`;
+  ${annotationFilters(all,filter,false)}<div class="ew-annotation-plans">${[...plans.values()].map(renderPlan).join('')||`<p class="ew-empty">${empty}</p>`}</div>`;
  $$('[data-note-filter]',view).forEach(button=>button.onclick=()=>renderAnnotations(button.dataset.noteFilter));
  $$('[data-annotation-plan]',view).forEach(plan=>plan.addEventListener('toggle',()=>{
   if(plan.open)openAnnotationPlans.add(plan.dataset.annotationPlan);
@@ -1659,9 +1698,9 @@ function renderAnnotations(filter='open'){
    }
   }catch(err){error(err)}finally{button.disabled=false}
  });
- $$('[data-annotation]',view).forEach(button=>button.onclick=()=>openAnnotationDetails(button.dataset.annotation,()=>renderAnnotations(filter)));
+ $$('[data-annotation]',view).forEach(button=>button.onclick=()=>openAnnotationDetails(entries.get(button.dataset.annotation),()=>renderAnnotations(filter)));
 }
-function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button><button id="manageChat">${ewIcon('message',21)} Réglages des messages ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${canOpenReportsAndBackup()?`<button data-go="reports">${ewIcon('message',21)} Signalements ${ewIcon('chevron',19)}</button>`:''}${canOpenReportsAndBackup()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
+function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button><button id="manageChat">${ewIcon('message',21)} Réglages des messages ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${canOpenBackup()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
  if(roleContext){$('#logoutApp')?.remove();$('#accountPersonalDevice')?.closest('section')?.remove();$('#pushSettings')?.remove()}
  if($('#manageChat'))$('#manageChat').onclick=()=>openChatSettings().catch(error);
  if($('#manageSymbols'))$('#manageSymbols').onclick=()=>manageSymbolLibrary().catch(error);
@@ -1760,12 +1799,12 @@ async function docUrl(d){if(roleContext){
  if(!roleFileUrls.has(d.storage_path))roleFileUrls.set(d.storage_path,URL.createObjectURL(blob));
  return roleFileUrls.get(d.storage_path);
  }if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
-async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('send')?'<button id="sendCorrections" class="secondary">Envoyer au référent</button>':''}${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}${hasPermission('send')?'<button id="newReport">+ Signalement</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${offlineIndicator(d,true)}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
+async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${offlineIndicator(d,true)}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
  const editButton=$('#editDrawing',m);
  if(editButton)editButton.onclick=async e=>{
   const button=e.currentTarget;button.disabled=true;
   try{await window.EW_OFFLINE.onlineEditor(d,()=>{if(navigator.onLine&&m.isConnected)drawNotes(d,m)})}catch(err){error(err)}finally{button.disabled=false}
- };bindPublishButtons(m);if($('#sendCorrections',m))$('#sendCorrections',m).onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{alertBox(await submitCorrectionRequest(d))}catch(err){error(err)}finally{button.disabled=false}};if($('#newAnnotation',m))$('#newAnnotation',m).onclick=()=>openAnnotation(d,m);if($('#newReport',m))$('#newReport',m).onclick=()=>openReport(d,m);if(!reviewOnly){$('#exportNotes',m).onclick=e=>exportAnnotated(e.currentTarget,d);drawNotes(d,m)}
+ };bindPublishButtons(m);if($('#newAnnotation',m))$('#newAnnotation',m).onclick=()=>openAnnotation(d,m);if(!reviewOnly){$('#exportNotes',m).onclick=e=>exportAnnotated(e.currentTarget,d);drawNotes(d,m)}
  refreshOfflineIndicators(m);
  if($('#trashOpenDocument',m))$('#trashOpenDocument',m).onclick=()=>changeTrash('document',d.id,d.filename,true,()=>m.remove());
  }catch(e){error(e)}}
@@ -1861,7 +1900,6 @@ function openAnnotation(d,parent,page=1,maxPage){
   }catch(err){message.hidden=false;message.textContent=err.message}finally{button.disabled=false}
  };
 }
-function openReport(d,parent,annotation=null){if(!hasPermission('send'))return;const affair=affairById(cabinetById(d.cabinet_id)?.affair_id),m=modal(`<h2>Signaler un problème</h2><form id="reportForm"><label>Titre</label><input id="reportTitle" required value="${esc(isDrawing(annotation)?'Corrections du schéma':annotation?'Annotation à traiter':'')}"><label>Description</label><textarea id="reportBody">${esc(isDrawing(annotation)?'':annotation?.content||'')}</textarea><label>Priorité</label><select id="priority"><option value="normal">Normale</option><option value="important">Importante</option><option value="urgent">Urgente</option></select><p class="muted small">Destinataire automatique : référent de l'affaire ${esc(affair?.name)}</p><button>Envoyer au référent</button></form>`);$('#reportForm',m).onsubmit=async e=>{e.preventDefault();try{await add('reports',{cabinet_id:d.cabinet_id,document_id:d.id,annotation_id:annotation?.id||null,author_id:currentUser.id,referent_id:affair?.referent_id||null,title:$('#reportTitle',m).value,body:$('#reportBody',m).value,priority:$('#priority',m).value});m.remove();await refresh();alertBox('Signalement créé dans le logiciel. E-mail et push à configurer séparément.')}catch(e){error(e)}}}
 function publishButton(d){
  return canPublish()&&d.status==='draft'&&!d.catalogueOnly
   ?`<button type="button" data-publish="${esc(d.id)}">Publier</button>`:'';
@@ -1940,13 +1978,7 @@ function renderRecycleBin(){
   try{await changeTrash(item.kind,item.id,item.name,false)}finally{if(b.isConnected)b.disabled=false}
  })
 }
-function renderReports(){const v=$('#view');v.innerHTML=`<section class="card"><h2>Corrections de schémas</h2><div id="correctionRequests"></div></section><section class="card"><h2>Signalements</h2><div id="reportsList"></div></section>`;renderCorrectionRequests(v);$('#reportsList').innerHTML=data.reports.map(r=>{const note=data.annotations.find(n=>n.id===r.annotation_id);const drawing=isDrawing(note)||isDrawing({content:r.body});return `<div class="item"><div class="row between"><b>${esc(r.title)}</b><span class="pill">${esc(r.status)} · ${esc(r.priority)}</span></div><p>${isDrawing({content:r.body})?'Corrections graphiques du schéma':esc(r.body)}</p>${drawing&&data.documents.some(d=>d.id===r.document_id)?`<button class="secondary" data-report-corrections="${esc(r.document_id)}" data-correction-page="${esc(note?.page||1)}">Voir les corrections</button>`:''}<p class="small muted">${esc(cabinetName(r.cabinet_id))} · ${fmt(r.created_at)}</p>${canReviewReport(r)?`<select data-report-status="${r.id}"><option value="">Changer le statut…</option><option value="progress">En cours</option><option value="accepted">Accepté</option><option value="rejected">Refusé</option><option value="closed">Clôturé</option></select>`:''}</div>`}).join('')||'<div class="empty">Aucun signalement.</div>';$$('[data-report-corrections]',v).forEach(b=>b.onclick=()=>openCorrections(b.dataset.reportCorrections,b.dataset.correctionPage));$$('[data-report-status]').forEach(el=>el.onchange=async()=>{if(!el.value)return;try{await update('reports',{status:el.value},el.dataset.reportStatus);await refresh()}catch(e){error(e)}})}
 const correctionStatuses={unseen:'Pas encore vu',progress:'En cours',done:'Réalisé'};
-async function submitCorrectionRequest(d){
- const result=await sb.rpc('submit_corrections',{p_document_id:d.id});
- if(result.error){if(/aucune correction/i.test(result.error.message))throw Error('Aucune correction partagée à envoyer.');throw result.error}
- return result.data?'Corrections envoyées au référent.':'Ces corrections ont déjà été envoyées.'
-}
 function correctionAuthor(request){return request?.author_name||data.profiles.find(p=>p.id===request?.author_id)?.full_name||''}
 function openCorrectionRequest(id,showScheme=false,afterSaved){
  const request=data.correction_requests.find(r=>r.id===id);
@@ -1959,7 +1991,8 @@ function openCorrectionRequest(id,showScheme=false,afterSaved){
  <p>${author?'Envoyé par '+esc(author):''}</p><p class="pill">${esc(correctionStatuses[request.status])}</p>
  ${!isReferent&&request.review_comment?`<p class="ew-review-comment"><strong>Retour du référent</strong><br>${esc(request.review_comment)}</p>`:''}
  <div class="toolbar"><button id="exportRequest" type="button" class="secondary">Exporter le PDF corrigé</button></div>
- <h3>Pages corrigées</h3><div class="toolbar">${pages.map(page=>`<button type="button" class="secondary" data-review-page="${esc(page)}">Page ${esc(page)}</button>`).join('')}</div>
+ <h3>Pages annotées</h3><div class="toolbar">${pages.map(page=>`<button type="button" class="secondary" data-review-page="${esc(page)}">Page ${esc(page)}</button>`).join('')}</div>
+ ${request.pages.filter(row=>!isDrawing(row)).map(row=>`<p><strong>Page ${esc(row.page)}</strong> · ${esc(row.content)}</p>`).join('')}
  ${isReferent?`<p>Choisis le statut puis touche « Enregistrer le retour ».</p><form id="correctionStatus"><label for="correctionStatusValue">Statut</label><select id="correctionStatusValue">${Object.entries(correctionStatuses).map(([value,label])=>`<option value="${value}" ${value===request.status?'selected':''}>${label}</option>`).join('')}</select>
  <label for="correctionReviewComment">Commentaire pour le câbleur (facultatif)</label>
  <textarea id="correctionReviewComment" rows="3" maxlength="500" placeholder="Ex. Intégré dans la rév. C">${esc(request.review_comment||'')}</textarea>
@@ -1981,16 +2014,6 @@ function openCorrectionRequest(id,showScheme=false,afterSaved){
   }catch(err){message.textContent=err.message;message.hidden=false}finally{button.disabled=false}
  }
 }
-function renderCorrectionRequests(v){
- const list=$('#correctionRequests',v);
- list.innerHTML=data.correction_requests.filter(r=>data.documents.some(d=>d.id===r.document_id)).sort((a,b)=>b.submitted_at.localeCompare(a.submitted_at)).map(r=>{
-  const d=data.documents.find(doc=>doc.id===r.document_id);
-  return `<div class="item"><b>${esc(d?.filename||'Schéma')}</b><p>${correctionAuthor(r)?'Envoyé par '+esc(correctionAuthor(r))+' · ':''}${esc(correctionStatuses[r.status])} · ${fmt(r.submitted_at)}</p><button class="secondary" data-review-request="${esc(r.id)}">Voir la demande</button></div>`
- }).join('')||'<p class="muted">Aucune demande pour le moment.</p>';
- $$('[data-review-request]',list).forEach(b=>b.onclick=async()=>{
-  try{data.correction_requests=await q('correction_requests');openCorrectionRequest(b.dataset.reviewRequest)}catch(err){error(err)}
- })
-}
 let notificationFilter='active';
 function notificationRequest(n){
  const id=(n.kind==='correction_schema'||n.kind==='correction_feedback')&&/^\?correction=([0-9a-f-]{36})$/i.exec(n.url)?.[1];
@@ -2002,9 +2025,10 @@ async function refreshNotificationList(){
  const userId=currentUser?.id;
  if(!userId||document.hidden)return;
  try{
-  const [notes,requests]=await Promise.all([q('notifications'),q('correction_requests')]);
+  const [notes,requests,annotations]=await Promise.all([q('notifications'),q('correction_requests'),tab==='annotations'?q('annotations'):null]);
   if(currentUser?.id!==userId)return;
   data.notifications=notes;data.correction_requests=requests;
+  if(annotations)data.annotations=annotations;
   const bell=$('#ew-notifs'),dot=$('.ew-notif-dot',bell||document);
   if(dot&&!notes.some(n=>!n.is_read&&!notificationTreated(n)))dot.remove();
   if(bell&&!dot&&notes.some(n=>!n.is_read&&!notificationTreated(n))){const badge=document.createElement('span');badge.className='ew-notif-dot';bell.append(badge)}
