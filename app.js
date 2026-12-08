@@ -234,7 +234,19 @@ async function publicPage(token){sessionBar.innerHTML='';main('<section class="c
  try{const res=await sb.rpc('public_cabinet',{p_token:token});if(res.error)throw res.error;const v=res.data;if(!v){main('<section class="card">QR code inconnu.</section>');return}
  const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWork Plan</p></section><div style="text-align:center"><button data-action="login" class="secondary">Accès professionnel</button> <button type="button" data-action="refresh-public" class="secondary">Rafraîchir</button></div>`);
  $('#publicDocs').innerHTML=docs.length?docs.map((d,index)=>`<div class="item"><button type="button" data-public-pdf="${index}">Consulter ${esc(d.name)} — Rév. ${esc(d.revision)}</button><a class="btn secondary" target="_blank" rel="noopener" href="${esc(publicPdfUrl(d.path))}">Ouvrir / télécharger le PDF original</a></div>`).join(''):`<div class="empty"><h2>Documentation en préparation…</h2><p>La documentation de cette armoire n’est pas encore disponible à la consultation.</p><p>Nous vous invitons à réessayer ultérieurement.</p><p>Merci de votre compréhension.</p></div>`;
- $$('[data-public-pdf]').forEach(button=>button.onclick=async()=>{const d=docs[Number(button.dataset.publicPdf)];if(!d)return;button.disabled=true;try{await window.EW_PDF_EDITOR.open({document:{filename:d.name,revision:d.revision},user:{id:null},docUrl:async()=>publicPdfUrl(d.path),readOnly:true,annotationRows:[],catalogRows:[]})}catch(err){error(err)}finally{button.disabled=false}});
+ $$('[data-public-pdf]').forEach(button=>button.onclick=async()=>{
+  const d=docs[Number(button.dataset.publicPdf)];if(!d)return;
+  button.disabled=true;
+  try{
+   let annotationRows=[];
+   try{
+    const result=await sb.rpc('client_correction_view',{p_token:token,p_path:d.path}).abortSignal(AbortSignal.timeout(6000));
+    if(!result.error&&Array.isArray(result.data))annotationRows=result.data;
+   }catch(_){/* The original PDF is still available. */}
+   await window.EW_PDF_EDITOR.open({document:{filename:d.name,revision:d.revision},user:{id:null},
+    docUrl:async()=>publicPdfUrl(d.path),readOnly:true,startAtOriginal:true,annotationRows,catalogRows:[]});
+  }catch(err){error(err)}finally{button.disabled=false}
+ });
  buttonEvents({login:()=>{if(currentUser)render();else showLogin()},'refresh-public':()=>publicPage(token)})
  }catch(e){main('<section class="card error">Documentation indisponible. Vérifie la connexion et réessaie.</section>');error(e)}}
 function showLogin(){sessionBar.innerHTML='';if(!sb){main('<section class="card error">Connexion à la base indisponible.</section>');return}
@@ -1773,9 +1785,76 @@ function renderAnnotations(filter='open'){
  });
  $$('[data-annotation]',view).forEach(button=>button.onclick=()=>openAnnotationDetails(entries.get(button.dataset.annotation),()=>renderAnnotations(filter)));
 }
-function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button><button id="manageChat">${ewIcon('message',21)} Réglages des messages ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${canOpenBackup()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
+async function clientCorrectionControl(action,params={}){
+ const result=await sb.rpc('manage_client_correction',{p_action:action,...params});
+ if(result.error)throw result.error;
+ return result.data;
+}
+async function openClientCorrectionSettings(){
+ if(!canManageAccounts())return;
+ const initial=await clientCorrectionControl('settings');
+ const box=modal(`<h2>Visionneuse client</h2><form>
+  <label class="ew-device-choice"><input type="checkbox" name="enabled" ${initial.enabled?'checked':''}> Autoriser l’affichage des corrections publiées</label>
+  <button type="submit">Enregistrer</button><p role="status"></p></form>`);
+ const form=$('form',box);
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const button=$('button[type=submit]',form),status=$('[role=status]',form);
+  button.disabled=true;
+  try{await clientCorrectionControl('enable',{p_enabled:form.elements.enabled.checked});box.remove()}
+  catch(err){status.textContent=err.message;button.disabled=false}
+ };
+}
+async function openClientCorrectionPublication(d){
+ if(!canManageAccounts()||d.status!=='published')return;
+ const location={p_document:d.id};
+ let state=await clientCorrectionControl('status',location);
+ const box=modal(`<h2>Version client · ${esc(d.filename)}</h2><div data-client-publication></div>`);
+ const panel=$('[data-client-publication]',box);
+ function draw(){
+  const selected=state.publication?.request_id;
+  panel.innerHTML=`<p>${state.enabled?'Visionneuse corrigée autorisée.':'Visionneuse corrigée désactivée dans les réglages généraux.'}</p>
+   <p>${state.publication?'Version sélectionnée le '+esc(fmt(state.publication.published_at)):'Original uniquement.'}</p>
+   ${state.candidates.length?`<label for="client-correction-choice">Correction graphique</label>
+    <select id="client-correction-choice"><option value="">Choisir une correction</option>
+     ${state.candidates.map(item=>`<option value="${esc(item.id)}" ${item.id===selected?'selected':''}>${esc(item.author||'Collègue')} · ${esc(fmt(item.submitted_at))}</option>`).join('')}
+    </select>`:'<p>Aucune correction graphique à publier pour cette révision.</p>'}
+   <div class="toolbar">${state.candidates.length?'<button type="button" class="secondary" data-client-preview>Aperçu</button><button type="button" data-client-publish>Publier pour le client</button>':''}
+    ${state.publication?'<button type="button" class="secondary" data-client-withdraw>Retirer la correction</button>':''}</div>
+   <p role="status"></p>`;
+  const status=$('[role=status]',panel),choice=$('select',panel);
+  const preview=$('[data-client-preview]',panel),publish=$('[data-client-publish]',panel),withdraw=$('[data-client-withdraw]',panel);
+  if(choice){
+   const update=()=>{preview.disabled=publish.disabled=!choice.value};
+   choice.onchange=update;update();
+   preview.onclick=async()=>{
+    preview.disabled=true;
+    try{data.correction_requests=await q('correction_requests');openCorrectionRequest(choice.value)}
+    catch(err){status.textContent=err.message}finally{update()}
+   };
+   publish.onclick=async()=>{
+    const version=state.candidates.find(item=>item.id===choice.value);
+    if(!version||!confirm('Cette correction pourra être consultée par les personnes qui ont le QR code de l’armoire. Publier cette version ?'))return;
+    await apply('publish',{p_request:version.id,p_submitted_at:version.submitted_at});
+   };
+  }
+  if(withdraw)withdraw.onclick=()=>apply('withdraw',{});
+  async function apply(action,params){
+   const controls=$$('button,select',panel).filter(el=>!el.disabled);
+   controls.forEach(el=>{el.disabled=true});
+   try{
+    state=await clientCorrectionControl(action,{...location,...params});
+    draw();
+    $('[role=status]',panel).textContent=action==='publish'?'Version enregistrée pour le client.':'Correction retirée.';
+   }catch(err){status.textContent=err.message;controls.forEach(el=>{el.disabled=false})}
+  }
+ }
+ draw();
+}
+function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button><button id="manageChat">${ewIcon('message',21)} Réglages des messages ${ewIcon('chevron',19)}</button><button id="manageClientViewer">${ewIcon('file',21)} Visionneuse client ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${canOpenBackup()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
  if(roleContext){$('#logoutApp')?.remove();$('#accountPersonalDevice')?.closest('section')?.remove();$('#pushSettings')?.remove()}
  if($('#manageChat'))$('#manageChat').onclick=()=>openChatSettings().catch(error);
+ $('#manageClientViewer')?.addEventListener('click',()=>openClientCorrectionSettings().catch(error));
  if($('#manageSymbols'))$('#manageSymbols').onclick=()=>manageSymbolLibrary().catch(error);
  if($('#accountPersonalDevice'))$('#accountPersonalDevice').onchange=async e=>{try{await storeDeviceMode(e.target.checked);renderAccount()}catch(err){e.target.checked=personalDevice;error(err)}};
  $$('[data-go]').forEach(b=>b.onclick=()=>{tab=b.dataset.go;render()});if($('#logoutApp'))$('#logoutApp').onclick=async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}}
@@ -1872,12 +1951,14 @@ async function docUrl(d){if(roleContext){
  if(!roleFileUrls.has(d.storage_path))roleFileUrls.set(d.storage_path,URL.createObjectURL(blob));
  return roleFileUrls.get(d.storage_path);
  }if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
-async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${offlineIndicator(d,true)}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
+async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${canManageAccounts()&&d.status==='published'?'<button id="clientPlanCorrection" type="button" class="secondary">Version client</button>':''}${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${offlineIndicator(d,true)}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
  const editButton=$('#editDrawing',m);
  if(editButton)editButton.onclick=async e=>{
   const button=e.currentTarget;button.disabled=true;
   try{await window.EW_OFFLINE.onlineEditor(d,()=>{if(navigator.onLine&&m.isConnected)drawNotes(d,m)})}catch(err){error(err)}finally{button.disabled=false}
- };bindPublishButtons(m);if($('#newAnnotation',m))$('#newAnnotation',m).onclick=()=>openAnnotation(d,m);if(!reviewOnly){$('#exportNotes',m).onclick=e=>exportAnnotated(e.currentTarget,d);drawNotes(d,m)}
+ };bindPublishButtons(m);
+ $('#clientPlanCorrection',m)?.addEventListener('click',()=>openClientCorrectionPublication(d).catch(error));
+ if($('#newAnnotation',m))$('#newAnnotation',m).onclick=()=>openAnnotation(d,m);if(!reviewOnly){$('#exportNotes',m).onclick=e=>exportAnnotated(e.currentTarget,d);drawNotes(d,m)}
  refreshOfflineIndicators(m);
  if($('#trashOpenDocument',m))$('#trashOpenDocument',m).onclick=()=>changeTrash('document',d.id,d.filename,true,()=>m.remove());
  }catch(e){error(e)}}

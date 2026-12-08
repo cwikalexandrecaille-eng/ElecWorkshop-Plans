@@ -340,7 +340,7 @@ function hit(o,x,y,w,h,zoom,ctx){
   return Math.hypot(x0-t*dx,y0-t*dy)<=tolerance+(o.width||.003)*w/2;
  });
 }
-async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,showFolioTools=true,onClose,annotationRows,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
+async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,startAtOriginal=false,showFolioTools=true,onClose,annotationRows,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
 window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
@@ -399,7 +399,7 @@ if(readOnly){
   }
  };
  originalBtn.onclick=()=>display(false);correctedBtn.onclick=()=>display(true);
- compare.append(originalBtn,correctedBtn);panel.append(compare);display(true);
+ compare.append(originalBtn,correctedBtn);panel.append(compare);display(!startAtOriginal);
 }
 const progress=E('progress',undefined,'ew-editor-progress');progress.max=100;progress.hidden=true;progress.setAttribute('aria-label','Chargement du schéma');
 const textForm=E('form',undefined,'ew-editor-text-form');textForm.hidden=true;
