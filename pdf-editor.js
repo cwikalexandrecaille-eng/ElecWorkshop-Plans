@@ -373,10 +373,12 @@ const label=(s,control)=>{const e=E('label',s);e.append(control);return e};
 const fontLabel=E('label','Texte ');fontLabel.className='ew-font-control';fontLabel.append(fontSize,fontDisplay);
 options.append(label('Couleur ',color),label('Épaisseur ',stroke),fontLabel,label('Visibilité ',visibility),save);
 const actions=E('div',undefined,'ew-symbol-actions'),editTextBtn=E('button','Modifier texte','secondary'),groupBtn=E('button','Grouper','secondary'),splitBtn=E('button','Dissocier','secondary'),rotateBtn=E('button','↻ 90°','secondary'),growBtn=E('button','+ Taille','secondary'),shrinkBtn=E('button','− Taille','secondary'),deleteBtn=E('button','Supprimer','secondary');
+const copyBtn=E('button','Copier','secondary');
+copyBtn.type='button';copyBtn.setAttribute('aria-keyshortcuts','Control+C Meta+C');
 const shortenLeader=E('button','− Trait','secondary'),extendLeader=E('button','+ Trait','secondary');
 shortenLeader.type=extendLeader.type='button';
 shortenLeader.title='Raccourcir le trait de la bulle';extendLeader.title='Allonger le trait de la bulle';
-actions.append(editTextBtn,groupBtn,splitBtn,rotateBtn,shrinkBtn,growBtn,deleteBtn);actions.hidden=true;dock.append(actions);
+actions.append(copyBtn,editTextBtn,groupBtn,splitBtn,rotateBtn,shrinkBtn,growBtn,deleteBtn);actions.hidden=true;dock.append(actions);
 navigator.append(prev,pageLabel,next,backLink);controls.append(minus,zoomLabel,plus,fit);top.append(heading,navigator,controls,findToggle,close);stage.append(pdfCanvas);viewport.append(stage,detailCanvas,ink,findLayer);detailCanvas.hidden=true;
 panel.append(top,pagePicker,findForm);
 let pdf,activeExtra=null,showOriginal=false;
@@ -427,7 +429,7 @@ folioForm.append(label('Position du nouveau folio',folioWhere),folioAfterLabel,f
 panel.append(progress,viewport);if(!readOnly)panel.append(textForm,folioForm,photoTools,photoInput,library,dock);panel.append(info);dock.append(tools,options);backdrop.append(panel);document.body.append(backdrop);document.body.classList.add('ew-editing');
 let loadingTask,page=1,activeCrop=null,mode='navigate',items=[],rows=[],own=null,draft=null,dirty=false,busy=false,baseW=1,baseH=1,zoom=1,tx=0,ty=0,pan=null,gesture=null,inkScale=1,pdfPage=null,qualityTimer=null,selectedId=null,drag=null,symbolCatalog=[...BUILTIN_SYMBOLS];
 const pointers=new Map();
-let groupingIds=null,photoRequest=0,pendingPhoto=null;
+let groupingIds=null,photoRequest=0,pendingPhoto=null,clipboard=null;
 const photoCache=new Map();
 const undoStack=[],redoStack=[];
 let currentState='[]',savedState='[]',textTarget=null,loading=false,saving=false;
@@ -435,6 +437,7 @@ function refreshHistory(){
  if(readOnly)return;
  buttons.undo.disabled=busy||!undoStack.length;
  buttons.redo.disabled=busy||!redoStack.length;
+ buttons.paste.disabled=busy||!clipboard;
  options.classList.toggle('is-hidden',mode==='navigate'&&!dirty);
 }
 function commitChange(message){
@@ -475,7 +478,7 @@ let regularColor=color.value,highlightColor='#efc400';
 function selectMode(m){
  if(mode==='highlight'&&m!=='highlight'){highlightColor=color.value;color.value=regularColor}
  if(mode!=='highlight'&&m==='highlight'){regularColor=color.value;color.value=highlightColor}
- cancelText();photoRequest++;pendingPhoto=null;photoTools.hidden=true;groupingIds=null;mode=m;if(m!=='select')selectedId=null;refreshSelection();Object.entries(buttons).forEach(([k,b])=>b.classList.toggle('is-active',k===m));refreshHistory();ink.style.cursor=m==='navigate'?'grab':m==='text'?'text':'crosshair';setStatus(m==='bubble'?'Touche le schéma à l’endroit où tu veux poser la bulle.':m==='navigate'?(correctionAuthor?'Envoyé par '+correctionAuthor:'Navigation : un doigt pour déplacer, deux pour zoomer. Touchez un renvoi PDF pour changer de folio.'):'Outil actif : '+buttons[m]?.textContent+'. Deux doigts pour naviguer.')}
+ cancelText();photoRequest++;pendingPhoto=null;photoTools.hidden=true;groupingIds=null;mode=m;if(m!=='select')selectedId=null;refreshSelection();Object.entries(buttons).forEach(([k,b])=>b.classList.toggle('is-active',k===m));refreshHistory();ink.style.cursor=m==='navigate'?'grab':m==='text'?'text':'crosshair';setStatus(m==='paste'?'Touche le folio à l’endroit où tu veux coller.':m==='bubble'?'Touche le schéma à l’endroit où tu veux poser la bulle.':m==='navigate'?(correctionAuthor?'Envoyé par '+correctionAuthor:'Navigation : un doigt pour déplacer, deux pour zoomer. Touchez un renvoi PDF pour changer de folio.'):'Outil actif : '+buttons[m]?.textContent+'. Deux doigts pour naviguer.')}
 const photoButton=E('button','Photo');photoButton.type='button';buttons.photo=photoButton;
 photoButton.onclick=()=>{
  if(busy||readOnly)return;
@@ -511,9 +514,10 @@ function cancelFolio(){
  folioForm.hidden=true;selectMode('navigate');paint();
 }
 folioAbort.onclick=cancelFolio;
-const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['Surligneur','highlight'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['+ Annotation','bubble'],['⌫ Gomme','erase'],['↶ Annuler','undo'],['↷ Rétablir','redo']];
-for(const [name,k]of choices){const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(busy)return;if(!folioForm.hidden)cancelFolio();if(k==='undo')return stepHistory(undoStack,redoStack,'Modification annulée.');if(k==='redo')return stepHistory(redoStack,undoStack,'Modification rétablie.');if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
+const choices=[['✋ Déplacer','navigate'],['☝ Sélection','select'],['Coller','paste'],['▦ Symboles','symbols'],['✎ Crayon','pen'],['Surligneur','highlight'],['／ Trait','line'],['▭ Correcteur','white'],['T Texte','text'],['+ Annotation','bubble'],['⌫ Gomme','erase'],['↶ Annuler','undo'],['↷ Rétablir','redo']];
+for(const [name,k]of choices){const b=E('button',name);b.type='button';buttons[k]=b;tools.append(b);b.onclick=()=>{if(busy)return;if(!folioForm.hidden)cancelFolio();if(k==='undo')return stepHistory(undoStack,redoStack,'Modification annulée.');if(k==='redo')return stepHistory(redoStack,undoStack,'Modification rétablie.');if(k==='paste'){armPaste();return}if(k==='symbols'){selectMode('select');library.hidden=false;library.classList.remove('ew-symbol-detail-open');libForm.replaceChildren();libSearch.hidden=false;libList.hidden=false;library.scrollTop=0;renderCatalog();setStatus('Choisissez un symbole en touchant son dessin.');return}library.hidden=true;selectMode(k)}}
 tools.insertBefore(photoButton,buttons.bubble);
+buttons.paste.disabled=true;buttons.paste.setAttribute('aria-keyshortcuts','Control+V Meta+V');
 if(showFolioTools)tools.append(addFolioButton);
 const byId=id=>items.find(o=>o.id===id);
 const selected=()=>byId(selectedId);
@@ -530,6 +534,7 @@ function refreshSelection(){
  shrinkBtn.textContent=bubble?'− Bulle':'− Taille';growBtn.textContent=bubble?'+ Bulle':'+ Taille';
  shortenLeader.disabled=extendLeader.disabled=selecting||!bubble;
  actions.hidden=mode!=='select'||!o;
+ copyBtn.disabled=selecting||!o;
  editTextBtn.disabled=selecting||!o||!['text','bubble'].includes(o.k);
  editTextBtn.textContent=o?.k==='bubble'?'Modifier la bulle':'Modifier texte';
  const maxFont=bubble?Math.max(MAX_TEXT_SIZE,Math.ceil(bubbleBaseSize(baseW)*1.7)):MAX_TEXT_SIZE;
@@ -550,6 +555,54 @@ function refreshSelection(){
  deleteBtn.disabled=selecting;
 }
 function mutate(msg){commitChange(msg+' · Enregistrer pour conserver.')}
+function copySelection(){
+ const anchor=selected();
+ if(readOnly||busy||pointers.size||mode!=='select'||!anchor||groupingIds)return false;
+ clipboard={objects:structuredClone(members(anchor)),anchor:{x:anchor.x,y:anchor.y}};
+ refreshHistory();setStatus('Sélection copiée. Touche « Coller », puis le folio.');
+ return true;
+}
+copyBtn.onclick=copySelection;
+function armPaste(){
+ if(readOnly||busy||pointers.size||!clipboard||!textForm.hidden||!folioForm.hidden)return false;
+ library.hidden=true;
+ selectMode(mode==='paste'?'select':'paste');
+ return true;
+}
+function pasteSelection(point){
+ if(!clipboard)return;
+ const {anchor,objects}=clipboard;
+ let left=1,top=1,right=0,bottom=0;
+ const include=(x,y)=>{
+  left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
+ };
+ for(const {k,x,y,x2=x,y2=y,pts,w,h,rotation} of objects){
+  include(x,y);include(x2,y2);
+  for(const [px,py] of pts||[])include(px,py);
+  if(k==='photo'||k==='symbol'){
+   const width=w||(k==='symbol'?.07:0),height=h||(k==='symbol'?.09:0);
+   const angle=k==='symbol'?(rotation||0)*Math.PI/180:0;
+   const c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle));
+   const halfW=(width*c+height*baseH/baseW*s)/2,halfH=(height*c+width*baseW/baseH*s)/2;
+   include(x-halfW,y-halfH);include(x+halfW,y+halfH);
+  }
+ }
+ const dx=clamp(point.x-anchor.x,-left,1-right),dy=clamp(point.y-anchor.y,-top,1-bottom);
+ const copies=structuredClone(objects),groups=new Map();
+ for(const object of copies){
+  object.id=crypto.randomUUID();
+  if(object.grouped&&object.groupId){
+   if(!groups.has(object.groupId))groups.set(object.groupId,crypto.randomUUID());
+   object.groupId=groups.get(object.groupId);
+  }else{
+   delete object.groupId;delete object.grouped;
+  }
+  translateObject(object,dx,dy);
+ }
+ items.push(...copies);
+ selectMode('select');selectedId=copies[0].id;
+ mutate(copies.length===1?'Élément collé':'Groupe collé');
+}
 function selectedText(){
  const object=selected();
  return mode==='select'&&object?.k==='text'?object:null;
@@ -1083,7 +1136,7 @@ ink.addEventListener('pointerdown',e=>{
   drag=selectedId?{x:point.x,y:point.y,list:members()}:null;
   refreshSelection();paint();return;
  }
- if(mode==='erase'||mode==='text'||mode==='bubble'||mode==='photo'){tapAction={mode,x:e.clientX,y:e.clientY};return}
+ if(mode==='erase'||mode==='text'||mode==='bubble'||mode==='photo'||mode==='paste'){tapAction={mode,x:e.clientX,y:e.clientY};return}
  const highlight=mode==='highlight';
  draft={k:mode,id:crypto.randomUUID(),x:point.x,y:point.y,x2:point.x,y2:point.y,pts:[[point.x,point.y]],color:color.value,width:Number(stroke.value)*(highlight?.004:.001)};
  paint();
@@ -1132,6 +1185,7 @@ function finish(e){
    const object={k:'photo',id:crypto.randomUUID(),source,w,h,x:clamp(point.x,w/2,1-w/2),y:clamp(point.y,h/2,1-h/2)};
    items.push(object);selectMode('select');selectedId=object.id;mutate('Photo ajoutée');return;
   }
+  if(action.mode==='paste'){pasteSelection(point);return}
   const object=objectAt(point);
   if(action.mode==='group'){
    if(!object||!groupingIds)return;
@@ -1245,13 +1299,20 @@ if(refreshAnnotations)window.addEventListener('ew-offline-change',async()=>{
  }catch(err){setStatus(err.message,true)}
 },{signal:backdrop._resizeCtl.signal});
 function keyboardNavigation(event){
- if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!pdf||loading)return;
+ if(event.defaultPrevented||event.isComposing||event.altKey||event.shiftKey||!pdf||loading)return;
  if(!textForm.hidden||!folioForm.hidden||!photoTools.hidden||!pagePicker.hidden||!library.hidden)return;
  const target=event.target;
  if(target instanceof HTMLElement&&(target.isContentEditable||target.closest('input,textarea,select,[role="slider"],[role="textbox"]')))return;
  // A form or dialog opened over the drawing takes priority over page navigation.
  if(document.querySelector('dialog[open]')||
   [...document.querySelectorAll('.ew-editor-backdrop,.modal-bg,.ew-symbol-manager')].at(-1)!==backdrop)return;
+ if(event.ctrlKey||event.metaKey){
+  if(event.repeat)return;
+  const key=event.key.toLowerCase();
+  if((key==='c'&&copySelection())||(key==='v'&&armPaste()))event.preventDefault();
+  return;
+ }
+ if(event.key==='Escape'&&mode==='paste'){event.preventDefault();selectMode('select');return}
  const action={ArrowLeft:[-1],PageUp:[-1],ArrowRight:[1],PageDown:[1],Home:[0,'start'],End:[0,'end']}[event.key];
  if(!action)return;
  event.preventDefault();moveInSequence(...action);
