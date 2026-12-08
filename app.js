@@ -1746,26 +1746,27 @@ function renderAnnotations(filter='open'){
   const summary=summaryButtons.get(button.dataset.annotationSummary);
   if(!summary)return;
   const {document,request,pages}=summary,groups=new Map([[document.id,summary]]);
-
-  if(!request){
-   const dialog=modal(`<h2>${esc(document.filename)} · Rév. ${esc(document.revision)}</h2><h3>Pages annotées</h3>
-    ${sortedPages(pages).map(([page,notes])=>renderPage(document,page,notes)).join('')}`);
-   bindPageActions(dialog,groups,()=>dialog.remove());
-   $$('[data-annotation]',dialog).forEach(item=>item.onclick=()=>{
+  const rows=[...pages.values()].flat();
+  const afterSaved=()=>renderAnnotations(filter);
+  const bindPageTools=dialog=>{
+   const noteDetails=!request&&rows.some(note=>historicalReport(note)||(canManageAccounts()&&note.visibility==='shared'&&note.status==='open'));
+   if(!canEdit(document)&&!noteDetails)return;
+   const slot=$('[data-correction-page-tools]',dialog);
+   slot.innerHTML=`<details class="ew-annotation-pages"><summary>Actions par page</summary>${sortedPages(pages).map(([page,notes])=>renderPage(document,page,notes,noteDetails,false)).join('')}</details>`;
+   bindPageActions(slot,groups,()=>dialog.remove());
+   $$('[data-annotation]',slot).forEach(item=>item.onclick=()=>{
     dialog.remove();
-    openAnnotationDetails(entries.get(item.dataset.annotation),()=>renderAnnotations(filter));
+    openAnnotationDetails(entries.get(item.dataset.annotation),afterSaved);
    });
+  };
+  if(!request){
+   openAnnotationSummary(document,rows,{status:annotationStatusLabel(rows[0]),bindPageTools});
    return;
   }
   button.disabled=true;
   try{
    data.correction_requests=await q('correction_requests');
-   openCorrectionRequest(request.id,false,()=>renderAnnotations(filter),dialog=>{
-    if(!canEdit(document))return;
-    const slot=$('[data-correction-page-tools]',dialog);
-    slot.innerHTML=`<details class="ew-annotation-pages"><summary>Actions par page</summary>${sortedPages(pages).map(([page,notes])=>renderPage(document,page,notes,false,false)).join('')}</details>`;
-    bindPageActions(slot,groups,()=>dialog.remove());
-   });
+   openCorrectionRequest(request.id,false,afterSaved,bindPageTools);
   }catch(err){error(err)}finally{button.disabled=false}
  });
  $$('[data-annotation]',view).forEach(button=>button.onclick=()=>openAnnotationDetails(entries.get(button.dataset.annotation),()=>renderAnnotations(filter)));
@@ -2054,22 +2055,28 @@ function openCorrectionRequest(id,showScheme=false,afterSaved,bindPageTools){
  const request=data.correction_requests.find(r=>r.id===id);
  const d=data.documents.find(doc=>doc.id===request?.document_id);
  if(!request||!d){alertBox('Cette demande de correction est indisponible.',true);return}
- const pages=[...new Set(request.pages.map(row=>row.page))], author=correctionAuthor(request);
- const canReview=canManageAccounts()||(hasPermission('review')&&request.referent_id===currentUser.id);
+ openAnnotationSummary(d,request.pages,{request,showScheme,afterSaved,bindPageTools});
+}
+function openAnnotationSummary(d,rows,{request,showScheme=false,afterSaved,bindPageTools,status}={}){
+ const pages=[...new Set(rows.map(row=>Number(row.page)).filter(page=>page>0))].sort((a,b)=>a-b);
+ const author=correctionAuthor(request||rows[0]);
+ const canReview=request&&(canManageAccounts()||(hasPermission('review')&&request.referent_id===currentUser.id));
  const m=modal(`<h2>${esc(d.filename)} · Rév. ${esc(d.revision)}</h2>
- <p>${esc(cabinetName(d.cabinet_id))} · ${fmt(request.submitted_at)}</p>
- <p>${author?'Envoyé par '+esc(author):''}</p><p class="pill">${esc(correctionStatuses[request.status])}</p>
- ${!canReview&&request.review_comment?`<p class="ew-review-comment"><strong>Retour sur la correction</strong><br>${esc(request.review_comment)}</p>`:''}
- <div class="toolbar"><button id="exportRequest" type="button" class="secondary">Exporter le PDF corrigé</button></div>
+ <p>${esc(cabinetName(d.cabinet_id))}${request?' · '+fmt(request.submitted_at):''}</p>
+ <p>${author?'Envoyé par '+esc(author):''}</p><p class="pill">${esc(request?correctionStatuses[request.status]:status)}</p>
+ ${!canReview&&request?.review_comment?`<p class="ew-review-comment"><strong>Retour sur la correction</strong><br>${esc(request.review_comment)}</p>`:''}
+ ${request?`<div class="toolbar"><button id="exportRequest" type="button" class="secondary">Exporter le PDF corrigé</button></div>`:''}
  <h3>Pages annotées</h3><div class="toolbar">${pages.map(page=>`<button type="button" class="secondary" data-review-page="${esc(page)}">Page ${esc(page)}</button>`).join('')}</div>
  ${bindPageTools?'<div data-correction-page-tools></div>':''}
- ${request.pages.filter(row=>!isDrawing(row)).map(row=>`<p><strong>Page ${esc(row.page)}</strong> · ${esc(row.content)}</p>`).join('')}
+ ${rows.filter(row=>!isDrawing(row)).map(row=>`<p><strong>Page ${esc(row.page)}</strong> · ${esc(row.content)}</p>`).join('')}
  ${canReview?`<p>Choisis le statut puis touche « Enregistrer le retour ».</p><form id="correctionStatus"><label for="correctionStatusValue">Statut</label><select id="correctionStatusValue">${Object.entries(correctionStatuses).map(([value,label])=>`<option value="${value}" ${value===request.status?'selected':''}>${label}</option>`).join('')}</select>
  <label for="correctionReviewComment">Commentaire pour le câbleur (facultatif)</label>
  <textarea id="correctionReviewComment" rows="3" maxlength="500" placeholder="Ex. Intégré dans la rév. C">${esc(request.review_comment||'')}</textarea>
  <button>Enregistrer le retour</button><div id="correctionError" class="error" hidden></div></form>`:''}`);
- $('#exportRequest',m).onclick=e=>exportAnnotated(e.currentTarget,d,request.pages);
- const viewPage=page=>window.EW_PDF_EDITOR?.open({sb,document:d,user:currentUser,docUrl,initialPage:page,readOnly:true,annotationRows:request.pages,correctionAuthor:author});
+ if(request)$('#exportRequest',m).onclick=e=>exportAnnotated(e.currentTarget,d,rows);
+ const viewPage=page=>request
+  ?window.EW_PDF_EDITOR?.open({sb,document:d,user:currentUser,docUrl,initialPage:page,readOnly:true,annotationRows:rows,correctionAuthor:author})
+  :openCorrections(d.id,page);
  $$('[data-review-page]',m).forEach(b=>b.onclick=()=>viewPage(b.dataset.reviewPage));
  bindPageTools?.(m);
  if(showScheme&&pages.length)viewPage(pages[0]);
@@ -2080,7 +2087,7 @@ function openCorrectionRequest(id,showScheme=false,afterSaved,bindPageTools){
   button.disabled=true;message.hidden=true;
   try{
    const resultStatus=$('#correctionStatusValue',form).value;
-   const result=await sb.rpc('set_correction_status',{p_id:id,p_status:resultStatus,p_submitted_at:request.submitted_at,p_comment:$('#correctionReviewComment',form).value.trim()});
+   const result=await sb.rpc('set_correction_status',{p_id:request.id,p_status:resultStatus,p_submitted_at:request.submitted_at,p_comment:$('#correctionReviewComment',form).value.trim()});
    if(result.error)throw result.error;
    await refresh();m.remove();await afterSaved?.();alertBox('Statut enregistré : '+correctionStatuses[resultStatus]+(resultStatus==='done'?' · Classé dans Traitées.':'.'));
   }catch(err){message.textContent=err.message;message.hidden=false}finally{button.disabled=false}
