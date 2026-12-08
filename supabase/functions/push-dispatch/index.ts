@@ -3,6 +3,7 @@ import webpush from "npm:web-push@3.6.7";
 const labels: Record<string, string> = {
   push_test:
     "Les notifications ElecWork Plan fonctionnent sur cet appareil.",
+  direct_message: "Tu as reçu un nouveau message.",
   correction_schema: "Un schéma corrigé t’attend.",
   correction_feedback: "Le référent a répondu à tes corrections.",
   revision_published: "Une nouvelle révision officielle est disponible.",

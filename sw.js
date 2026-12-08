@@ -97,7 +97,7 @@ function destination(value) {
   const root = new URL("./", self.registration.scope);
   if (
     typeof value === "string" &&
-    /^\?(correction|document)=[0-9a-f-]{36}$/i.test(value)
+    /^\?(correction|document|message)=[0-9a-f-]{36}$/i.test(value)
   )
     root.search = value;
   return root.href;
@@ -133,7 +133,9 @@ self.addEventListener("notificationclick", (event) => {
         client.url.startsWith(self.registration.scope),
       );
       if (window) {
-        await window.navigate(url);
+        const peer = /^\?message=([0-9a-f-]{36})$/i.exec(new URL(url).search)?.[1];
+        if (peer) window.postMessage({ type: "ew-open-chat", peer });
+        else await window.navigate(url);
         await window.focus();
       } else await self.clients.openWindow(url);
     })(),

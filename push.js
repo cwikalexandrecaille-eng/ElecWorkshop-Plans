@@ -7,6 +7,7 @@
     corrections: "Corrections envoyées au référent",
     feedback: "Retours du référent",
     revisions: "Nouvelles révisions des affaires suivies",
+    messages: "Nouveaux messages directs",
   };
   function supported() {
     return (

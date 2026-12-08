@@ -442,3 +442,7 @@ body .modal button{font-size:13px!important}
 [data-offline-document][hidden] {display:none!important}
 .ew-offline-status {margin-inline:4px;vertical-align:middle}
 .ew-search-result-text .ew-offline-status {justify-self:start;margin:0}
+
+.ew-chat-notice {position:fixed;z-index:125;top:max(12px,env(safe-area-inset-top));right:12px;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:10px 12px;border:1px solid #d5e0eb;border-radius:14px;background:#fff;color:#203852;box-shadow:0 6px 24px #172a4233}
+.ew-chat-notice [role=status] {font-weight:650}
+.ew-chat-notice button {flex:none}

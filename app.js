@@ -326,7 +326,8 @@ async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&
   return;
  }
  if(affairId){openAffair(affairId);return}
- const correctionId=params.get('correction');
+ const correctionId=params.get('correction'),chatPeer=requestedChatPeer||params.get('message');
+ if(isUuid(chatPeer)){openDirectChat(chatPeer);return}
  if(correctionId)tab='notifications';
  render();
  if(correctionId)openCorrectionRequest(correctionId,true);
@@ -420,9 +421,11 @@ function fakeChat(action,args,changes){
  if(action==='thread')return {data:thread.filter(row=>!args.before_at||row.created_at<args.before_at||
   (row.created_at===args.before_at&&row.id<args.before_id)).slice(0,25)};
  if(action==='read'){
-  changes('direct_messages',thread.filter(row=>row.recipient_id===own&&!row.read_at&&
-   (row.created_at<args.through_at||(row.created_at===args.through_at&&row.id<=args.through_id)))
-   .map(row=>({...row,read_at:new Date().toISOString()})));
+  const read=thread.filter(row=>row.recipient_id===own&&!row.read_at&&
+   (row.created_at<args.through_at||(row.created_at===args.through_at&&row.id<=args.through_id)));
+  changes('direct_messages',read.map(row=>({...row,read_at:new Date().toISOString()})));
+  const ids=new Set(read.map(row=>row.id));
+  changes('notifications',data.notifications.filter(row=>ids.has(row.id)).map(row=>({...row,is_read:true})));
   return {data:true};
  }
  if(action==='send'&&canSend(data.profiles.find(person=>person.id===args.peer))){
@@ -431,6 +434,8 @@ function fakeChat(action,args,changes){
   const row={id:uuid(),nonce:args.nonce,sender_id:own,recipient_id:args.peer,body:args.body,photo:args.photo,
    document_id:args.document_id,created_at:new Date().toISOString()};
   changes('direct_messages',[row]);
+  changes('notifications',[{id:row.id,recipient_id:row.recipient_id,kind:'direct_message',body:'Un collègue t’a écrit.',
+   url:'?message='+own,is_read:false,created_at:row.created_at}]);
   return {data:row.id};
  }
  return {error:{message:'Action indisponible avec les droits de ce profil.'}};
@@ -468,6 +473,50 @@ function chooseChatPlan(onChoose){
  list.onclick=event=>{const id=event.target.closest('[data-document]')?.dataset.document;if(id){onChoose(id);box.remove()}};
  input.oninput=refresh;refresh();input.focus();
 }
+let requestedChatPeer=null,chatNoticeOwner=null,chatNoticeIds=new Set(),chatNoticeBusy=false;
+function messagePeer(value){
+ const peer=typeof value==='string'&&value.startsWith('?message=')?value.slice(9):null;
+ return isUuid(peer)?peer:null;
+}
+function openDirectChat(peer){
+ if(!currentUser||!isUuid(peer))return;
+ requestedChatPeer=peer;
+ tab='messages';
+ render();
+}
+async function pollChatNotices(){
+ const owner=currentUser?.id;
+ const canShow=()=>!document.hidden&&!document.querySelector('.ew-editor-backdrop,.modal-bg,dialog[open]');
+ if(!owner||!canShow()||!navigator.onLine||!$('#ew-notifs')||chatNoticeBusy)return;
+ chatNoticeBusy=true;
+ try{
+  const result=await sb.from('notifications').select('id,url').eq('recipient_id',owner)
+   .eq('kind','direct_message').eq('is_read',false).order('created_at',{ascending:false}).limit(30)
+   .abortSignal(AbortSignal.timeout(6000));
+  if(result.error)throw result.error;
+  if(currentUser?.id!==owner||!canShow())return;
+  if(chatNoticeOwner!==owner){chatNoticeOwner=owner;chatNoticeIds=new Set()}
+  const thread=tab==='messages'&&($('#view')?.dataset.chatPeer||requestedChatPeer);
+  const unread=result.data||[];
+  const fresh=unread.find(n=>!chatNoticeIds.has(n.id)&&messagePeer(n.url)&&messagePeer(n.url)!==thread);
+  chatNoticeIds=new Set(unread.map(n=>n.id));
+  if(!fresh)return;
+  const peer=messagePeer(fresh.url);
+  $('.ew-chat-notice')?.remove();
+  const banner=document.createElement('div');
+  banner.className='ew-chat-notice';
+  banner.innerHTML='<span role="status">Nouveau message</span><button type="button">Ouvrir</button><button type="button" class="secondary" aria-label="Fermer l’alerte">×</button>';
+  const [open,close]=banner.querySelectorAll('button');
+  open.onclick=()=>{banner.remove();if(currentUser?.id===owner)openDirectChat(peer)};
+  close.onclick=()=>banner.remove();
+  // It lives with the signed-in interface, so a reload or sign-out removes it.
+  app.append(banner);
+  setTimeout(()=>banner.remove(),10000);
+  if(!roleContext&&!document.hidden)await sb.rpc('acknowledge_message_banner',{p_notification:fresh.id})
+   .abortSignal(AbortSignal.timeout(6000));
+ }catch(err){console.error('Vérification des nouveaux messages',err)}
+ finally{chatNoticeBusy=false}
+}
 function renderDirectMessages(){
  const view=$('#view'),actor=currentUser.id;
  const active=()=>view.isConnected&&currentUser?.id===actor&&tab==='messages';
@@ -501,7 +550,7 @@ function renderDirectMessages(){
   }
  }
  function closeThread(){
-  peer=null;thread.hidden=true;thread.replaceChildren();grid.classList.remove('has-thread');showInbox();
+  peer=null;delete view.dataset.chatPeer;thread.hidden=true;thread.replaceChildren();grid.classList.remove('has-thread');showInbox();
   newButton.focus();
  }
  newButton.onclick=()=>{directory=!directory;newButton.textContent=directory?'Retour aux conversations':'Nouveau message';search.hidden=!directory;search.value='';showInbox();if(directory)search.focus()};
@@ -511,7 +560,7 @@ function renderDirectMessages(){
   if(contact)openThread(contact);
  };
  function openThread(contact){
-  peer=contact.id;showInbox();
+  peer=contact.id;view.dataset.chatPeer=peer;showInbox();
   thread.hidden=false;grid.classList.add('has-thread');status.textContent='';
   const key=actor+'/'+peer,draft=chatDrafts.get(key)||{body:'',photo:null,document_id:null,nonce:uuid()};
   if(!chatDrafts.has(key))chatDrafts.set(key,draft);
@@ -616,7 +665,17 @@ function renderDirectMessages(){
   if(!active())return;
   if(!document.hidden&&!threadBusy){
    threadBusy=true;
-   try{await refreshInbox();if(peer)await thread.refresh?.();if(status.dataset.offline){status.textContent='';delete status.dataset.offline}}
+   try{
+    await refreshInbox();
+    if(!active())return;
+    if(requestedChatPeer){
+     const contact=inbox.find(row=>row.id===requestedChatPeer);
+     requestedChatPeer=null;
+     if(contact)openThread(contact);
+     else status.textContent='Conversation indisponible.';
+    }else if(peer)await thread.refresh?.();
+    if(status.dataset.offline){status.textContent='';delete status.dataset.offline}
+   }
    catch{if(active()&&!status.textContent){status.textContent='Messages indisponibles. Vérifie la connexion.';status.dataset.offline='true'}}
    finally{threadBusy=false}
   }
@@ -1942,11 +2001,12 @@ function renderNotifications(filter=notificationFilter){
  const all=data.notifications.filter(n=>n.recipient_id===currentUser.id).sort((a,b)=>b.created_at.localeCompare(a.created_at)),notes=notificationRows(all,filter);
  v.innerHTML=`<section class="card"><h2>Notifications</h2><div class="toolbar" role="group" aria-label="Filtrer les notifications">${[['active','À suivre'],['done','Traitées'],['all','Toutes']].map(([value,label])=>`<button type="button" class="${value===filter?'':'secondary'}" data-notification-filter="${value}" aria-pressed="${value===filter}">${label} (${notificationRows(all,value).length})</button>`).join('')}</div>${notes.length?notes.map(n=>{
   const isFeedback=n.kind==='correction_feedback';
+  const chatPeer=n.kind==='direct_message'&&messagePeer(n.url);
   const documentId=n.kind==='revision_published'&&/^\?document=([0-9a-f-]{36})$/i.exec(n.url)?.[1];
   const id=(n.kind==='correction_schema'||isFeedback)&&/^\?correction=([0-9a-f-]{36})$/i.exec(n.url)?.[1];
   const request=notificationRequest(n),author=id&&correctionAuthor(request);
   const previousAuthor=!isFeedback&&author&&!String(n.body).includes(' · Envoyé par ')?' · Envoyé par '+author:'';
-  return `<div class="item"><b>${id?(isFeedback?'Retour du référent':'Schéma modifié'):(documentId?'Nouvelle révision':esc(n.kind))}${n.is_read?'':' · Nouvelle'}</b><p>${esc(n.body+(previousAuthor||''))}</p><small>${fmt(n.created_at)}</small>${request?`<p class="pill">${esc(correctionStatuses[request.status])}</p>`:''}${id?`<div class="toolbar"><button class="secondary" data-notice="${esc(n.id)}" data-notice-request="${esc(id)}" data-show-scheme="${isFeedback?'no':'yes'}">${isFeedback?'Voir le retour':'Ouvrir le schéma modifié'}</button>${!isFeedback?`<button class="secondary" data-notice="${esc(n.id)}" data-notice-request="${esc(id)}" data-show-scheme="no">Voir le suivi</button>`:''}</div>`:documentId?`<div class="toolbar"><button class="secondary" data-revision="${esc(documentId)}" data-notice-id="${esc(n.id)}">Ouvrir la révision</button></div>`:''}<div class="toolbar"><button type="button" class="secondary" data-delete-notice="${esc(n.id)}">Supprimer</button></div></div>`
+  return `<div class="item"><b>${id?(isFeedback?'Retour du référent':'Schéma modifié'):(documentId?'Nouvelle révision':chatPeer?'Nouveau message':esc(n.kind))}${n.is_read?'':' · Nouvelle'}</b><p>${esc(n.body+(previousAuthor||''))}</p><small>${fmt(n.created_at)}</small>${request?`<p class="pill">${esc(correctionStatuses[request.status])}</p>`:''}${id?`<div class="toolbar"><button class="secondary" data-notice="${esc(n.id)}" data-notice-request="${esc(id)}" data-show-scheme="${isFeedback?'no':'yes'}">${isFeedback?'Voir le retour':'Ouvrir le schéma modifié'}</button>${!isFeedback?`<button class="secondary" data-notice="${esc(n.id)}" data-notice-request="${esc(id)}" data-show-scheme="no">Voir le suivi</button>`:''}</div>`:documentId?`<div class="toolbar"><button class="secondary" data-revision="${esc(documentId)}" data-notice-id="${esc(n.id)}">Ouvrir la révision</button></div>`:chatPeer?`<div class="toolbar"><button type="button" class="secondary" data-chat-notice="${esc(chatPeer)}">Ouvrir la conversation</button></div>`:''}<div class="toolbar"><button type="button" class="secondary" data-delete-notice="${esc(n.id)}">Supprimer</button></div></div>`
  }).join(''):`<div class="empty">${filter==='done'?'Aucune notification traitée.':filter==='all'?'Aucune notification pour le moment.':'Aucune notification à suivre.'}</div>`}</section>`;
  $$('[data-notification-filter]',v).forEach(b=>b.onclick=()=>renderNotifications(b.dataset.notificationFilter));
  $$('[data-delete-notice]',v).forEach(button=>button.onclick=async()=>{
@@ -1961,6 +2021,7 @@ function renderNotifications(filter=notificationFilter){
    await refreshNotificationList();
   }catch(err){error(err)}finally{button.disabled=false}
  });
+ $$('[data-chat-notice]',v).forEach(b=>b.onclick=()=>openDirectChat(b.dataset.chatNotice));
  $$('[data-revision]',v).forEach(b=>b.onclick=async()=>{
   data.documents=await q('documents');await openDocument(b.dataset.revision);
   try{await update('notifications',{is_read:true},b.dataset.noticeId);await refreshNotificationList()}catch(err){error(err)}
@@ -2284,7 +2345,14 @@ async function init(){if(!sb){main('<section class="card"><h1>Configuration requ
   back:async()=>{tab='account';if(roleContext)render();else await signedIn()},
   signOut:async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}
  });
+ setInterval(pollChatNotices,5000);
+ document.addEventListener('visibilitychange',pollChatNotices);
  if(roleContext){initRoleView();return}
+ navigator.serviceWorker?.addEventListener('message',event=>{
+  const peer=event.data?.type==='ew-open-chat'&&event.data.peer;
+  if(!isUuid(peer))return;
+  if(currentUser&&$('#view'))openDirectChat(peer);else requestedChatPeer=peer;
+ });
  window.addEventListener('ew-offline-change',updateOfflineScreen);
  if(!roleContext)window.EW_PUSH?.init({client:sb,getUser:()=>currentUser,isPersonal:()=>personalDevice});
  const token=new URL(location.href).searchParams.get('qr');
