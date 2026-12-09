@@ -5,6 +5,7 @@ const configured=cfg.supabaseUrl&&!cfg.supabaseUrl.includes('REMPLACER')&&cfg.su
 const roleNames={cableur:'Atelier',terrain:'Chantier',referent:'Référent'};
 const urlParams=new URLSearchParams(location.search);
 const clientPage=urlParams.get('client')==='1';
+const professionalEntry=urlParams.get('pro')==='1'&&!clientPage;
 const viewNonce=urlParams.get('ew-view');
 const roleContext=!clientPage&&window.parent!==window&&/^[a-f0-9-]{36}$/i.test(viewNonce||'');
 let profileDialog=null;
@@ -128,9 +129,9 @@ function ewIcon(name,size=21){const p={
 function buttonEvents(obj){Object.keys(obj).forEach(k=>$$(`[data-action="${k}"]`).forEach(b=>b.addEventListener('click',e=>obj[k](e,b))))}
 function appLink(key,value){const url=new URL('./',location.href);url.searchParams.set(key,value);return url.href}
 function publicUrl(c){return appLink('qr',c.public_token)}
-function clientPreviewUrl(c){
- const url=new URL(publicUrl(c));
- url.searchParams.set('client','1');
+function qrAccessUrl(token,mode){
+ const url=new URL(appLink('qr',token));
+ url.searchParams.set(mode,'1');
  return url.href;
 }
 function isUuid(value){return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value||'')}
@@ -247,7 +248,7 @@ async function publicPage(token,client=clientPage?sb:createPublicClient()){
  if(!isUuid(token)){main('<section class="card">QR code inconnu.</section>');return}
 main('<section class="card" role="status">Chargement de la documentation…</section>');if(!client){main('<section class="card error">Configuration Supabase manquante. Voir config.js.</section>');return}
  try{const res=await client.rpc('public_cabinet',{p_token:token});if(res.error)throw res.error;const v=res.data;if(!v){main('<section class="card">QR code inconnu.</section>');return}
- const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWork Plan</p></section><div style="text-align:center"><button type="button" data-action="refresh-public" class="secondary">Rafraîchir</button></div>`);
+ const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWork Plan</p></section><div style="text-align:center"><a class="btn secondary" href="${esc(qrAccessUrl(token,'pro'))}">Accès professionnel</a> <button type="button" data-action="refresh-public" class="secondary">Rafraîchir</button></div>`);
  $('#publicDocs').innerHTML=docs.length?docs.map((d,index)=>`<div class="item"><button type="button" data-public-pdf="${index}">Consulter ${esc(d.name)} — Rév. ${esc(d.revision)}</button></div>`).join(''):`<div class="empty"><h2>Documentation en préparation…</h2><p>La documentation de cette armoire n’est pas encore disponible à la consultation.</p><p>Nous vous invitons à réessayer ultérieurement.</p><p>Merci de votre compréhension.</p></div>`;
  $$('[data-public-pdf]').forEach(button=>button.onclick=async()=>{
   const d=docs[Number(button.dataset.publicPdf)];if(!d)return;
@@ -265,7 +266,7 @@ main('<section class="card" role="status">Chargement de la documentation…</sec
  buttonEvents({'refresh-public':()=>publicPage(token,client)})
  }catch(e){main('<section class="card error">Documentation indisponible. Vérifie la connexion et réessaie.</section>');error(e)}}
 function showLogin(){sessionBar.innerHTML='';if(!sb){main('<section class="card error">Connexion à la base indisponible.</section>');return}
- main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWork <span>Plan</span></strong></div><div class="ew-login-intro"><h1>Bienvenue</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWork Plan</p></section></div>`);
+ main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWork <span>Plan</span></strong></div><div class="ew-login-intro"><h1>Bienvenue</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWork Plan</p>${professionalEntry&&isUuid(urlParams.get('qr'))?`<a class="ew-subtle-link" href="${esc(qrAccessUrl(urlParams.get('qr'),'client'))}">Retour à la vue client</a>`:''}</section></div>`);
  $('#ew-password-toggle').onclick=()=>{const x=$('#ew-login-pass');x.type=x.type==='password'?'text':'password'};
  $('#loginForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const r=await sb.auth.signInWithPassword({email:String(f.get('username')||'').trim().toLowerCase()+'@elecworkshop.invalid',password:f.get('password')});if(r.error)throw r.error;await storeDeviceMode(f.has('personalDevice'));await signedIn()}catch(ex){$('#loginError').hidden=false;$('#loginError').textContent=ex.message}}}
 function validAccountPassword(value){
@@ -1582,7 +1583,7 @@ function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogu
  ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button type="button" id="openLabel">${ewIcon('qr',27)}<strong>Étiquette QR</strong><span>Aperçu et export</span></button></div></section>
  <section class="ew-section ew-doc-section"><div class="ew-section-header"><h2>${ewIcon('file',22)} Documents</h2>${hasPermission('upload')?'<button id="upload">+ Ajouter un document</button>':''}</div><div class="ew-doc-list" id="cDocs"></div></section>
  <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>isActiveAnnotation(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button></section>`;
- makeQr($('#qr'),publicUrl(c),154);$('#publicLink').href=clientPreviewUrl(c);
+ makeQr($('#qr'),publicUrl(c),154);$('#publicLink').href=qrAccessUrl(c.public_token,'client');
  $('#back').onclick=renderFolders;$('#openLabel').onclick=()=>openLabelEditor(c);
  if($('#addAffairCabinet'))$('#addAffairCabinet').onclick=()=>openAddCabinet(a);
  $$('[data-affair-cabinet]',container).forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.affairCabinet;renderCabinet()});
@@ -2584,14 +2585,14 @@ async function init(){if(!sb){main('<section class="card"><h1>Configuration requ
  if(!roleContext)window.EW_PUSH?.init({client:sb,getUser:()=>currentUser,isPersonal:()=>personalDevice});
  const token=new URL(location.href).searchParams.get('qr');
  if(!navigator.onLine){
-  if(!await offlineStart()){if(token)await publicPage(token);else showLogin()}
+  if(!await offlineStart()){if(token&&!professionalEntry)await publicPage(token);else showLogin()}
  }else{
   let expectedUser;
   try{
    const s=await authRequest(sb.auth.getSession());
    if(s.error)throw s.error;
    expectedUser=s.data.session?.user?.id;
-   if(s.data.session)await signedIn();else if(token)await publicPage(token);else showLogin();
+   if(s.data.session)await signedIn();else if(token&&!professionalEntry)await publicPage(token);else showLogin();
   }catch(err){
    if(!connectionError(err)||!await offlineStart(expectedUser))throw err;
   }
