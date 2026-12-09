@@ -3,10 +3,17 @@
 const cfg=window.EW_CONFIG||{}, app=document.getElementById('app'), sessionBar=document.getElementById('session');
 const configured=cfg.supabaseUrl&&!cfg.supabaseUrl.includes('REMPLACER')&&cfg.supabaseAnonKey&&!cfg.supabaseAnonKey.includes('REMPLACER');
 const roleNames={cableur:'Atelier',terrain:'Chantier',referent:'Référent'};
-const viewNonce=new URLSearchParams(location.search).get('ew-view');
-const roleContext=window.parent!==window&&/^[a-f0-9-]{36}$/i.test(viewNonce||'');
+const urlParams=new URLSearchParams(location.search);
+const clientPage=urlParams.get('client')==='1';
+const viewNonce=urlParams.get('ew-view');
+const roleContext=!clientPage&&window.parent!==window&&/^[a-f0-9-]{36}$/i.test(viewNonce||'');
 let profileDialog=null;
-const sb=roleContext?createRoleClient():configured&&window.supabase?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey):null;
+function createPublicClient(){
+ return configured&&window.supabase?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{
+  auth:{storageKey:'ew-public-reader-v1',persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
+ }):null;
+}
+const sb=clientPage?createPublicClient():roleContext?createRoleClient():configured&&window.supabase?window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey):null;
 if(roleContext)document.documentElement.classList.add('ew-role-context');
 let currentUser=null, profile=null, tab='home', data={clients:[],end_clients:[],affairs:[],cabinets:[],documents:[],profiles:[],notifications:[],reports:[],annotations:[],correction_requests:[]}, selectedCabinet=null, recycleBin=[], lastTouch=Date.now(), activityWasSet=false;
 const $=(s,scope=document)=>scope.querySelector(s), $$=(s,scope=document)=>[...scope.querySelectorAll(s)];
@@ -121,6 +128,11 @@ function ewIcon(name,size=21){const p={
 function buttonEvents(obj){Object.keys(obj).forEach(k=>$$(`[data-action="${k}"]`).forEach(b=>b.addEventListener('click',e=>obj[k](e,b))))}
 function appLink(key,value){const url=new URL('./',location.href);url.searchParams.set(key,value);return url.href}
 function publicUrl(c){return appLink('qr',c.public_token)}
+function clientPreviewUrl(c){
+ const url=new URL(publicUrl(c));
+ url.searchParams.set('client','1');
+ return url.href;
+}
 function isUuid(value){return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value||'')}
 let activeSitesOwner=null,activeSites=new Map(),activeSitesUnavailable=false;
 const pendingSiteAdds=new Map();
@@ -192,7 +204,7 @@ function showLink(id){
  const input=$('input',m);input.value=url;input.onclick=()=>input.select();
  $('#copySiteLink',m).onclick=async()=>{try{await navigator.clipboard.writeText(url);$('p',m).textContent='Lien copié.'}catch{input.focus();input.select()}};
 }
-function publicPdfUrl(path){return sb.storage.from('plans-public').getPublicUrl(path).data.publicUrl}
+function publicPdfUrl(path,client=sb){return client.storage.from('plans-public').getPublicUrl(path).data.publicUrl}
 let publishedCatalogueUnavailable=false,catalogue={affairs:[],cabinets:[],documents:[]};
 function setPublishedCatalogue(rows){
  const affairs=new Map(),cabinets=new Map();
@@ -230,24 +242,27 @@ function affairName(id){return affairById(id)?.name||'Affaire'}
 function makeQr(container,text,size=180){container.innerHTML='';if(!window.QRCode){container.textContent='Service QR indisponible';return}new window.QRCode(container,{text,width:size,height:size,correctLevel:window.QRCode.CorrectLevel.M})}
 function downloads(name,blob){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name.replace(/[^a-z0-9._-]/gi,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function clientLogo(){return cfg.companyLogoUrl?`<img class="client-logo" src="${esc(cfg.companyLogoUrl)}" alt="Logo entreprise">`:`<h2>${esc(cfg.companyName||'Entreprise')}</h2>`}
-async function publicPage(token){sessionBar.innerHTML='';main('<section class="card" role="status">Chargement de la documentation…</section>');if(!sb){main('<section class="card error">Configuration Supabase manquante. Voir config.js.</section>');return}
- try{const res=await sb.rpc('public_cabinet',{p_token:token});if(res.error)throw res.error;const v=res.data;if(!v){main('<section class="card">QR code inconnu.</section>');return}
- const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWork Plan</p></section><div style="text-align:center"><button data-action="login" class="secondary">Accès professionnel</button> <button type="button" data-action="refresh-public" class="secondary">Rafraîchir</button></div>`);
- $('#publicDocs').innerHTML=docs.length?docs.map((d,index)=>`<div class="item"><button type="button" data-public-pdf="${index}">Consulter ${esc(d.name)} — Rév. ${esc(d.revision)}</button><a class="btn secondary" target="_blank" rel="noopener" href="${esc(publicPdfUrl(d.path))}">Ouvrir / télécharger le PDF original</a></div>`).join(''):`<div class="empty"><h2>Documentation en préparation…</h2><p>La documentation de cette armoire n’est pas encore disponible à la consultation.</p><p>Nous vous invitons à réessayer ultérieurement.</p><p>Merci de votre compréhension.</p></div>`;
+async function publicPage(token,client=clientPage?sb:createPublicClient()){
+ sessionBar.innerHTML='';
+ if(!isUuid(token)){main('<section class="card">QR code inconnu.</section>');return}
+main('<section class="card" role="status">Chargement de la documentation…</section>');if(!client){main('<section class="card error">Configuration Supabase manquante. Voir config.js.</section>');return}
+ try{const res=await client.rpc('public_cabinet',{p_token:token});if(res.error)throw res.error;const v=res.data;if(!v){main('<section class="card">QR code inconnu.</section>');return}
+ const docs=v.documents||[];main(`<section class="card client-header">${clientLogo()}<h1>Documentation de l’armoire</h1><p><b>Armoire :</b> ${esc(v.name)}<br><b>Affaire :</b> ${esc(v.affair)}</p><div id="publicDocs"></div><hr><p class="small muted">ElecWork Plan</p></section><div style="text-align:center"><button type="button" data-action="refresh-public" class="secondary">Rafraîchir</button></div>`);
+ $('#publicDocs').innerHTML=docs.length?docs.map((d,index)=>`<div class="item"><button type="button" data-public-pdf="${index}">Consulter ${esc(d.name)} — Rév. ${esc(d.revision)}</button></div>`).join(''):`<div class="empty"><h2>Documentation en préparation…</h2><p>La documentation de cette armoire n’est pas encore disponible à la consultation.</p><p>Nous vous invitons à réessayer ultérieurement.</p><p>Merci de votre compréhension.</p></div>`;
  $$('[data-public-pdf]').forEach(button=>button.onclick=async()=>{
   const d=docs[Number(button.dataset.publicPdf)];if(!d)return;
   button.disabled=true;
   try{
    let annotationRows=[];
    try{
-    const result=await sb.rpc('client_correction_view',{p_token:token,p_path:d.path}).abortSignal(AbortSignal.timeout(6000));
+    const result=await client.rpc('client_correction_view',{p_token:token,p_path:d.path}).abortSignal(AbortSignal.timeout(6000));
     if(!result.error&&Array.isArray(result.data))annotationRows=result.data;
    }catch(_){/* The original PDF is still available. */}
    await window.EW_PDF_EDITOR.open({document:{filename:d.name,revision:d.revision},user:{id:null},
-    docUrl:async()=>publicPdfUrl(d.path),readOnly:true,startAtOriginal:true,annotationRows,catalogRows:[]});
+    docUrl:async()=>publicPdfUrl(d.path,client),readOnly:true,startAtOriginal:true,downloadOriginal:true,annotationRows,catalogRows:[]});
   }catch(err){error(err)}finally{button.disabled=false}
  });
- buttonEvents({login:()=>{if(currentUser)render();else showLogin()},'refresh-public':()=>publicPage(token)})
+ buttonEvents({'refresh-public':()=>publicPage(token,client)})
  }catch(e){main('<section class="card error">Documentation indisponible. Vérifie la connexion et réessaie.</section>');error(e)}}
 function showLogin(){sessionBar.innerHTML='';if(!sb){main('<section class="card error">Connexion à la base indisponible.</section>');return}
  main(`<div class="ew-login"><section class="ew-login-card"><div class="ew-login-brand"><div class="ew-brand-symbol"><img src="./icon.svg" alt="" width="42" height="42"></div><strong>ElecWork <span>Plan</span></strong></div><div class="ew-login-intro"><h1>Bienvenue</h1><p>Accès sécurisé aux schémas électriques</p></div><form id="loginForm" class="ew-login-form"><label for="ew-login-id">Identifiant</label><div class="ew-login-control">${ewIcon('user',21)}<input id="ew-login-id" type="text" name="username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9._-]+" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant"></div><label for="ew-login-pass">Mot de passe</label><div class="ew-login-control">${ewIcon('shield',21)}<input id="ew-login-pass" type="password" name="password" required autocomplete="current-password" placeholder="Votre mot de passe"><button type="button" id="ew-password-toggle" class="ew-eye" aria-label="Afficher le mot de passe">Voir</button></div><label for="ew-personal-device" class="ew-device-choice"><input id="ew-personal-device" type="checkbox" name="personalDevice" ${personalDevice?'checked':''}> Cet appareil est personnel</label><small class="ew-device-help">Cochez pour garder la connexion. En mode partagé, déconnexion après 15 minutes d’inactivité.</small><button type="submit" class="ew-login-submit">Se connecter ${ewIcon('arrow',18)}</button></form><div id="loginError" class="error" hidden></div><p class="ew-login-footer">Espace professionnel privé · ElecWork Plan</p></section></div>`);
@@ -1567,7 +1582,7 @@ function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogu
  ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button type="button" id="openLabel">${ewIcon('qr',27)}<strong>Étiquette QR</strong><span>Aperçu et export</span></button></div></section>
  <section class="ew-section ew-doc-section"><div class="ew-section-header"><h2>${ewIcon('file',22)} Documents</h2>${hasPermission('upload')?'<button id="upload">+ Ajouter un document</button>':''}</div><div class="ew-doc-list" id="cDocs"></div></section>
  <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>isActiveAnnotation(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button></section>`;
- makeQr($('#qr'),publicUrl(c),154);$('#publicLink').href=publicUrl(c);
+ makeQr($('#qr'),publicUrl(c),154);$('#publicLink').href=clientPreviewUrl(c);
  $('#back').onclick=renderFolders;$('#openLabel').onclick=()=>openLabelEditor(c);
  if($('#addAffairCabinet'))$('#addAffairCabinet').onclick=()=>openAddCabinet(a);
  $$('[data-affair-cabinet]',container).forEach(b=>b.onclick=()=>{selectedCabinet=b.dataset.affairCabinet;renderCabinet()});
@@ -2549,6 +2564,7 @@ function updateOfflineScreen(){
  if(view.querySelector('[data-offline-list]'))window.EW_OFFLINE.render(view).catch(error);
 }
 async function init(){if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
+ if(clientPage){await publicPage(urlParams.get('qr'),sb);return}
  window.EW_OFFLINE.init({
   client:sb,canAccessDocument,canManageSymbols:()=>isManager(),manageSymbols:manageSymbolLibrary,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),
   report:error,isActiveAnnotation,

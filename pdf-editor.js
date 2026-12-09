@@ -340,7 +340,7 @@ function hit(o,x,y,w,h,zoom,ctx){
   return Math.hypot(x0-t*dx,y0-t*dy)<=tolerance+(o.width||.003)*w/2;
  });
 }
-async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,startAtOriginal=false,showFolioTools=true,onClose,annotationRows,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
+async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility='shared',readOnly=false,startAtOriginal=false,downloadOriginal=false,showFolioTools=true,onClose,annotationRows,correctionAuthor='',pdfData,catalogRows,saveAnnotations,refreshAnnotations,refreshCatalog,manageSymbols,isActiveAnnotation=()=>true }){
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
 window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
@@ -379,7 +379,27 @@ const shortenLeader=E('button','− Trait','secondary'),extendLeader=E('button',
 shortenLeader.type=extendLeader.type='button';
 shortenLeader.title='Raccourcir le trait de la bulle';extendLeader.title='Allonger le trait de la bulle';
 actions.append(copyBtn,editTextBtn,groupBtn,splitBtn,rotateBtn,shrinkBtn,growBtn,deleteBtn);actions.hidden=true;dock.append(actions);
-navigator.append(prev,pageLabel,next,backLink);controls.append(minus,zoomLabel,plus,fit);top.append(heading,navigator,controls,findToggle,close);stage.append(pdfCanvas);viewport.append(stage,detailCanvas,ink,findLayer);detailCanvas.hidden=true;
+navigator.append(prev,pageLabel,next,backLink);controls.append(minus,zoomLabel,plus,fit);
+if(downloadOriginal){
+ const download=E('button','↓','secondary');
+ download.type='button';
+ download.setAttribute('aria-label','Télécharger le PDF original');
+ download.title='Télécharger le PDF original';
+ download.onclick=async()=>{
+  if(!pdf||download.disabled)return;
+  download.disabled=true;
+  try{
+   const bytes=await pdf.getData();
+   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+   const link=E('a');link.href=url;link.download=String(doc.filename||'schema.pdf').replace(/[\\/:*?"<>|]/g,'_');
+   document.body.append(link);link.click();link.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }catch(err){if(backdrop.isConnected)setStatus('Téléchargement impossible : '+err.message,true)}
+  finally{download.disabled=false}
+ };
+ controls.append(download);
+}
+top.append(heading,navigator,controls,findToggle,close);stage.append(pdfCanvas);viewport.append(stage,detailCanvas,ink,findLayer);detailCanvas.hidden=true;
 panel.append(top,pagePicker,findForm);
 let pdf,activeExtra=null,showOriginal=false;
 const compare=E('div',undefined,'ew-editor-compare');compare.hidden=true;
