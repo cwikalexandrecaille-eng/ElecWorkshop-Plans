@@ -285,8 +285,9 @@
   async function onlineEditor(
     document,
     afterClose,
-    { readOnly = false, initialPage = 1, initialVisibility = "shared" } = {},
+    { readOnly = false, initialPage = 1, initialVisibility = "shared", startAtOriginal = false, downloadOriginal = false } = {},
   ) {
+    const viewerOptions = { startAtOriginal, downloadOriginal };
     let cached;
     try {
       cached = await read("documents", key(document.id));
@@ -294,13 +295,14 @@
       console.error("Stockage local indisponible", err);
     }
     if (cached?.blob) {
-      await open(document, readOnly, undefined, afterClose, initialPage, initialVisibility);
+      await open(document, readOnly, undefined, afterClose, initialPage, initialVisibility, viewerOptions);
       return;
     }
     const snapshot = await rpc("offline_snapshot", { p_document: document.id });
     let revision = snapshot.current?.id || null;
     await window.EW_PDF_EDITOR.open({
       ...editorActions(document, readOnly),
+      ...viewerOptions,
       sb: options.client,
       document: snapshot.document,
       user: user(),
@@ -604,6 +606,7 @@
     afterClose,
     initialPage = 1,
     initialVisibility = "shared",
+    viewerOptions = {},
   ) {
     const latest = await getRecord(document);
     if (latest.issue?.type === "revision" && !viewRows) {
@@ -633,6 +636,7 @@
     if (user()?.id !== owner) throw Error("Reconnecte-toi pour ouvrir ce schéma.");
     await window.EW_PDF_EDITOR.open({
       ...editorActions(document, readOnly),
+      ...viewerOptions,
       sb: options.client,
       document: latest.document,
       user: user(),

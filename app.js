@@ -1646,12 +1646,12 @@ function openAddCabinet(a){
 }
 function renderDocuments(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>DOCUMENTS</small><h1>Bibliothèque des schémas</h1><p>${data.documents.length} PDF enregistrés</p></div></div><div class="ew-doc-list">${orderedDocuments(data.documents).map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',28)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">${esc(cabinetName(d.cabinet_id))} · Rév. ${esc(String(d.revision||'').toUpperCase())}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${esc(d.status)}</span>${offlineIndicator(d)}<div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}</div></div></div>`).join('')||'<p class="ew-empty">Aucun document disponible.</p>'}</div>`;$$('[data-openpdf]').forEach(b=>b.onclick=()=>openDocument(b.dataset.openpdf));bindPublishButtons(v);refreshOfflineIndicators(v)}
 function isDrawing(annotation){return String(annotation?.content||'').startsWith('EW_DRAW_V1:')}
-async function openCorrections(id,page){const d=documentById(id);if(!d)return;rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{
+async function openCorrections(id,page,viewerOptions={}){const d=documentById(id);if(!d)return;rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{
  if(d.catalogueOnly){
-  await window.EW_PDF_EDITOR.open({document:d,user:{id:currentUser.id},docUrl:()=>docUrl(d),readOnly:true,annotationRows:[],catalogRows:[],initialPage:page});
+  await window.EW_PDF_EDITOR.open({document:d,user:{id:currentUser.id},docUrl:()=>docUrl(d),readOnly:true,annotationRows:[],catalogRows:[],initialPage:page,...viewerOptions});
   return;
  }
- await window.EW_OFFLINE.onlineEditor(d,undefined,{readOnly:true,initialPage:page})}catch(err){error(err)}}
+ await window.EW_OFFLINE.onlineEditor(d,undefined,{readOnly:true,initialPage:page,...viewerOptions})}catch(err){error(err)}}
 const openAnnotationPlans=new Set();
 function renderAnnotations(filter='open'){
  const view=$('#view');
@@ -1967,7 +1967,22 @@ async function docUrl(d){if(roleContext){
  if(!roleFileUrls.has(d.storage_path))roleFileUrls.set(d.storage_path,URL.createObjectURL(blob));
  return roleFileUrls.get(d.storage_path);
  }if(d.status==='published'||d.status==='archived')return publicPdfUrl(d.storage_path);const r=await sb.storage.from('plans-drafts').createSignedUrl(d.storage_path,3600);if(r.error)throw r.error;return r.data.signedUrl}
-async function openDocument(id){const d=documentById(id);if(!d)return;if(d.catalogueOnly)return openCorrections(id,1);rememberAffair(cabinetById(d.cabinet_id)?.affair_id);try{const url=await docUrl(d),reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><iframe class="preview" title="Document PDF" src="${esc(url)}"></iframe><div class="toolbar"><a class="btn secondary" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir / télécharger PDF</a>${canManageAccounts()&&d.status==='published'?'<button id="clientPlanCorrection" type="button" class="secondary">Version client</button>':''}${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${offlineIndicator(d,true)}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
+async function openDocument(id){
+ const d=documentById(id);if(!d)return;
+ const viewerOptions={startAtOriginal:true,downloadOriginal:true};
+ if(d.catalogueOnly)return openCorrections(id,1,viewerOptions);
+ rememberAffair(cabinetById(d.cabinet_id)?.affair_id);
+ try{const reviewOnly=d.status==='draft'&&profile.role==='referent'&&isLimited()&&!hasPermission('upload'),m=modal(`<h2>${esc(d.filename)} — Rév. ${esc(d.revision)}</h2><p class="muted">${esc(cabinetName(d.cabinet_id))} · ${esc(d.status)}</p><div class="toolbar"><button id="openPdfViewer" type="button" class="secondary">Ouvrir / télécharger PDF</button>${canManageAccounts()&&d.status==='published'?'<button id="clientPlanCorrection" type="button" class="secondary">Version client</button>':''}${reviewOnly?'':`<button id="editDrawing">${hasPermission('annotate')?'✎ Modifier le schéma':'Voir le schéma'}</button>${hasPermission('annotate')?'<button id="newAnnotation">Commentaire de folio</button>':''}<button id="exportNotes" class="secondary">Exporter le PDF corrigé</button>${offlineIndicator(d,true)}`}${publishButton(d)}${isManager()?'<button id="trashOpenDocument" class="secondary">Supprimer le schéma</button>':''}</div><div id="notesArea"></div>`);
+ $('#openPdfViewer',m).onclick=async e=>{
+  const button=e.currentTarget;button.disabled=true;
+  try{
+   if(reviewOnly){
+    await window.EW_PDF_EDITOR.open({document:d,user:currentUser,docUrl,readOnly:true,annotationRows:[],...viewerOptions});
+   }else{
+    await window.EW_OFFLINE.onlineEditor(d,undefined,{readOnly:true,...viewerOptions});
+   }
+  }catch(err){error(err)}finally{button.disabled=false}
+ };
  const editButton=$('#editDrawing',m);
  if(editButton)editButton.onclick=async e=>{
   const button=e.currentTarget;button.disabled=true;
