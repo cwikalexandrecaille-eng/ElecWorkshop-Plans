@@ -346,6 +346,7 @@ async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&
  if(!activityWasSet){['click','keydown','touchstart','pointermove','scroll'].forEach(ev=>window.addEventListener(ev,handleActivity,{passive:true}));activityWasSet=true}
  await loadAll();
  await loadMySites();
+ checkPlanStorage();
  try{await window.EW_OFFLINE?.remember({...profile,offline_cabinet_ids:data.cabinets.map(c=>c.id)})}catch(err){console.error('Stockage hors connexion indisponible',err)}
  window.EW_OFFLINE?.syncAll().catch(err=>console.error(err));
  window.EW_PUSH?.sync().catch(err=>console.error(err));
@@ -381,7 +382,31 @@ async function loadAll(){let tables=['clients','end_clients','affairs','cabinets
  data.reports=data.reports.filter(r=>cabinets.has(r.cabinet_id)&&(!r.document_id||documents.has(r.document_id)));
  if(!roleContext)await loadPublishedCatalogue();
 }
-async function refresh(){await loadAll();render()}
+const planStorageLimit=1_000_000_000;
+let planStorage=null;
+function drawPlanStorageWarning(){
+ const warning=$('#plan-storage-warning');
+ if(!warning)return;
+ const used=planStorage?.owner===currentUser?.id?planStorage.bytes:0;
+ warning.hidden=used<planStorageLimit*0.7;
+ if(!warning.hidden){
+  const percent=Math.floor(used/planStorageLimit*100);
+  warning.textContent=`Stockage ElecWork Plan à ${percent} % du quota gratuit de 1 Go.`;
+ }
+}
+async function checkPlanStorage(){
+ if(!canManageAccounts()||!navigator.onLine)return;
+ const owner=currentUser.id;
+ try{
+  const {data:bytes,error:failure}=await sb.rpc('plan_storage_usage');
+  if(failure)throw failure;
+  const used=Number(bytes);
+  if(currentUser?.id!==owner||!canManageAccounts()||!Number.isSafeInteger(used)||used<0)return;
+  planStorage={owner,bytes:used};
+  drawPlanStorageWarning();
+ }catch(err){console.error('Vérification du stockage indisponible',err)}
+}
+async function refresh(){await loadAll();render();checkPlanStorage()}
 async function refreshWorkspace(button){
  if(!navigator.onLine){alertBox('Reconnecte-toi pour rafraîchir.',true);return}
  const owner=currentUser.id,view=$('#view');
@@ -394,6 +419,7 @@ async function refreshWorkspace(button){
  try{
   if(!roleContext)window.EW_UPDATES?.check();
   await Promise.all([loadAll(),loadMySites()]);
+  checkPlanStorage();
   if(currentUser?.id!==owner||!button.isConnected||view.firstElementChild!==originalView)return;
   if(cabinetId&&cabinetById(cabinetId))renderCabinet();
   else if(affairId&&affairById(affairId))renderSiteHome(affairId);
@@ -733,11 +759,12 @@ function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  if((!managementPages&&tab==='backup')||
     (isSiteView()&&!nav.some(item=>item[0]===tab)&&tab!=='offline'))tab='home';
  const tabs=[...nav,...extra],selected=tabs.find(x=>x[0]===tab)||nav[0],notifCount=data.notifications.filter(n=>n.recipient_id===currentUser.id&&!n.is_read&&!notificationTreated(n)).length;
- main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWork</strong><small>Plan</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWork</strong> Plan</span></div><div class="ew-header-actions"><button type="button" class="ew-icon-button" id="ew-refresh" aria-label="Rafraîchir" title="Rafraîchir">${ewIcon("refresh",22)}</button><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div><main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav${profile.role==='terrain'?' ew-site-nav':''}" aria-label="Navigation principale" style="--ew-nav-items:${nav.length}">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
+ main(`<div class="ew-app"><aside class="ew-sidebar"><div class="ew-logo"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWork</strong><small>Plan</small></span></div><span class="ew-menu-caption">ESPACE DE TRAVAIL</span><nav class="ew-side-nav">${tabs.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],20)} <span>${t[2]}</span></button>`).join('')}</nav><div class="ew-side-user">${ewIcon('user',20)} <span>${esc(profile.full_name)}<small>${esc(profile.role)}</small></span></div></aside><div class="ew-app-main"><div class="ew-header"><div class="ew-header-brand"><img src="./icon.svg" alt="" class="ew-app-logo" width="34" height="34"><span><strong>ElecWork</strong> Plan</span></div><div class="ew-header-actions"><button type="button" class="ew-icon-button" id="ew-refresh" aria-label="Rafraîchir" title="Rafraîchir">${ewIcon("refresh",22)}</button><button class="ew-icon-button" id="ew-search-open" aria-label="Rechercher un plan ou un chantier">${ewIcon("search",23)}</button><button class="ew-icon-button" id="ew-scan" aria-label="Scanner un QR code">${ewIcon("scan",23)}</button><button class="ew-icon-button" id="ew-notifs" aria-label="Notifications">${ewIcon('bell',23)}${notifCount?'<span class="ew-notif-dot"></span>':''}</button><button class="ew-icon-button" id="ew-account" aria-label="Compte">${ewIcon('user',23)}</button></div></div>${canManageAccounts()?'<p class="warning" id="plan-storage-warning" role="alert" hidden></p>':''}<main class="ew-content" id="view"></main></div><nav class="ew-bottom-nav${profile.role==='terrain'?' ew-site-nav':''}" aria-label="Navigation principale" style="--ew-nav-items:${nav.length}">${nav.map(t=>`<button class="${tab===t[0]?'active':''}" data-tab="${t[0]}">${ewIcon(t[1],22)}<span>${t[2]}</span></button>`).join('')}</nav></div>`);
  $$('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
  $('#ew-refresh').onclick=event=>refreshWorkspace(event.currentTarget);
  $('#ew-search-open').onclick=openSearch;$('#ew-scan').onclick=openScanner;
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
+ drawPlanStorageWarning();
  const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:()=>{renderAnnotations();refreshNotificationList()},messages:renderDirectMessages,account:renderAccount,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
 const roleWritableTables=new Set(['clients','end_clients','affairs','cabinets','documents','annotations','correction_requests','reports','notifications','direct_messages','affair_messages','affair_followers','my_active_affairs']);
@@ -1828,14 +1855,16 @@ async function openClientCorrectionPublication(d){
  const box=modal(`<h2>Version client · ${esc(d.filename)}</h2><div data-client-publication></div>`);
  const panel=$('[data-client-publication]',box);
  function draw(){
-  const selected=state.publication?.request_id;
+  const selected=state.publication?(state.publication.request_id||'own'):'';
+  const hasChoices=state.own_version||state.candidates.length;
   panel.innerHTML=`<p>${state.enabled?'Visionneuse corrigée autorisée.':'Visionneuse corrigée désactivée dans les réglages généraux.'}</p>
    <p>${state.publication?'Version sélectionnée le '+esc(fmt(state.publication.published_at)):'Original uniquement.'}</p>
-   ${state.candidates.length?`<label for="client-correction-choice">Correction graphique</label>
+   ${hasChoices?`<label for="client-correction-choice">Correction graphique</label>
     <select id="client-correction-choice"><option value="">Choisir une correction</option>
+     ${state.own_version?`<option value="own" ${selected==='own'?'selected':''}>Mes corrections enregistrées</option>`:''}
      ${state.candidates.map(item=>`<option value="${esc(item.id)}" ${item.id===selected?'selected':''}>${esc(item.author||'Collègue')} · ${esc(fmt(item.submitted_at))}</option>`).join('')}
     </select>`:'<p>Aucune correction graphique à publier pour cette révision.</p>'}
-   <div class="toolbar">${state.candidates.length?'<button type="button" class="secondary" data-client-preview>Aperçu</button><button type="button" data-client-publish>Publier pour le client</button>':''}
+   <div class="toolbar">${hasChoices?'<button type="button" class="secondary" data-client-preview>Aperçu</button><button type="button" data-client-publish>Publier pour le client</button>':''}
     ${state.publication?'<button type="button" class="secondary" data-client-withdraw>Retirer la correction</button>':''}</div>
    <p role="status"></p>`;
   const status=$('[role=status]',panel),choice=$('select',panel);
@@ -1845,13 +1874,26 @@ async function openClientCorrectionPublication(d){
    choice.onchange=update;update();
    preview.onclick=async()=>{
     preview.disabled=true;
-    try{data.correction_requests=await q('correction_requests');openCorrectionRequest(choice.value)}
+    try{
+     if(choice.value==='own'){
+      const {graphics}=await clientCorrectionControl('preview_own',{...location,p_request:state.own_version});
+      if(!box.isConnected)return;
+      await window.EW_PDF_EDITOR.open({document:d,user:currentUser,docUrl,readOnly:true,annotationRows:graphics});
+     }else{
+      data.correction_requests=await q('correction_requests');
+      openCorrectionRequest(choice.value);
+     }
+    }
     catch(err){status.textContent=err.message}finally{update()}
    };
    publish.onclick=async()=>{
-    const version=state.candidates.find(item=>item.id===choice.value);
-    if(!version||!confirm('Cette correction pourra être consultée par les personnes qui ont le QR code de l’armoire. Publier cette version ?'))return;
-    await apply('publish',{p_request:version.id,p_submitted_at:version.submitted_at});
+    if(!choice.value||!confirm('Cette correction pourra être consultée par les personnes qui ont le QR code de l’armoire. Publier cette version ?'))return;
+    if(choice.value==='own'){
+     await apply('publish_own',{p_request:state.own_version});
+    }else{
+     const version=state.candidates.find(item=>item.id===choice.value);
+     if(version)await apply('publish',{p_request:version.id,p_submitted_at:version.submitted_at});
+    }
    };
   }
   if(withdraw)withdraw.onclick=()=>apply('withdraw',{});
@@ -1861,7 +1903,7 @@ async function openClientCorrectionPublication(d){
    try{
     state=await clientCorrectionControl(action,{...location,...params});
     draw();
-    $('[role=status]',panel).textContent=action==='publish'?'Version enregistrée pour le client.':'Correction retirée.';
+    $('[role=status]',panel).textContent=action==='withdraw'?'Correction retirée.':'Version enregistrée pour le client.';
    }catch(err){status.textContent=err.message;controls.forEach(el=>{el.disabled=false})}
   }
  }
@@ -2110,6 +2152,7 @@ async function publishDocument(button,container){
   const result=await sb.rpc('publish_document',{p_id:d.id,p_public_path:target});
   if(result.error)throw result.error;
   if(currentUser?.id!==owner)return;
+  checkPlanStorage();
   if(!$('#view')?.contains(button))container.remove();
   try{await loadAll()}catch(err){
    console.error(err);
