@@ -1156,7 +1156,7 @@ function renderSiteCabinet(){
 function renderHome(){const v=$('#view');
  const last=data.cabinets.slice().reverse().slice(0,4);
  const stat=(kind,label,value)=>`<div class="ew-stat" data-open="${kind}"><span class="ew-stat-icon">${ewIcon(kind==='clients'?'users':kind==='affairs'?'briefcase':kind==='cabinets'?'cabinet':'file',25)}</span><span class="ew-stat-label">${label}</span><strong>${value}</strong>${ewIcon('chevron',17)}</div>`;
- v.innerHTML=`<section class="ew-hero"><div class="ew-hero-top"><h1>Bonjour ${esc(profile.full_name==='Administrateur'?'Alexandre':profile.full_name)}</h1><span class="ew-admin-pill">${ewIcon('shield',15)} ${esc(profile.role)}</span></div></section>
+ v.innerHTML=`<section class="ew-hero"><div class="ew-hero-top"><h1>Bonjour ${esc(profile.full_name)}</h1><span class="ew-admin-pill">${ewIcon('shield',15)} ${esc(profile.role)}</span></div></section>
  ${!roleContext&&canManageAccounts()?'<button type="button" class="secondary ew-profile-entry" id="ew-profile-entry">Voir comme</button>':''}
  <button type="button" class="ew-search ew-search-trigger" id="ew-global-search">${ewIcon('search',22)}<span>Rechercher un plan, une armoire ou un chantier</span></button>
  <div class="ew-stats">${stat('clients','Clients',data.clients.length)}${stat('affairs','Affaires',data.affairs.length)}${stat('cabinets','Armoires',data.cabinets.length)}${stat('documents','Documents',data.documents.length)}</div>
@@ -1909,8 +1909,34 @@ async function openClientCorrectionPublication(d){
  }
  draw();
 }
-function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button><button id="manageChat">${ewIcon('message',21)} Réglages des messages ${ewIcon('chevron',19)}</button><button id="manageClientViewer">${ewIcon('file',21)} Visionneuse client ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${canOpenBackup()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
+function openAdminDisplayName(){
+ if(!canManageAccounts())return;
+ const owner=currentUser.id;
+ const box=modal(`<h2>Modifier mon nom</h2><form>
+  <label for="admin-display-name">Nom affiché</label>
+  <input id="admin-display-name" name="full_name" value="${esc(profile.full_name)}" maxlength="100" required>
+  <button type="submit">Enregistrer</button><p role="status"></p></form>`);
+ const form=$('form',box),button=$('button[type=submit]',form),status=$('[role=status]',form);
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const fullName=form.elements.full_name.value.trim();
+  if(!fullName){status.textContent='Saisis ton nom affiché.';return}
+  button.disabled=true;
+  try{
+   const saved=await update('profiles',{full_name:fullName},owner);
+   if(currentUser?.id!==owner)return;
+   profile={...profile,full_name:saved.full_name};
+   data.profiles=data.profiles.map(person=>person.id===owner?{...person,full_name:saved.full_name}:person);
+   window.EW_OFFLINE?.remember({...profile,offline_cabinet_ids:data.cabinets.map(c=>c.id)}).catch(console.error);
+   box.remove();
+   render();
+   alertBox('Nom affiché mis à jour.');
+  }catch(err){status.textContent=err.message}finally{button.disabled=false}
+ };
+}
+function renderAccount(){const v=$('#view');v.innerHTML=`<div class="ew-screen-title"><div><small>ESPACE PERSONNEL</small><h1>Mon compte</h1><p>Vos accès et les outils de gestion.</p><p class="small muted">Version de l’application : ${esc((document.querySelector('meta[name="ew-build"]')?.content||'développement').slice(0,7))}</p></div></div><section class="ew-account-card"><span class="ew-avatar">${ewIcon('user',29)}</span><span><strong>${esc(profile.full_name)}</strong><small>${esc(profile.role)}</small></span></section><section class="card"><label class="ew-device-choice" for="accountPersonalDevice"><input id="accountPersonalDevice" type="checkbox" ${personalDevice?'checked':''}> Cet appareil est personnel</label><p class="ew-device-help">Garder la connexion sur cet appareil. En mode partagé, déconnexion après 15 minutes d’inactivité.</p></section><section class="card" id="pushSettings"></section><div class="ew-list ew-account-list"><button data-go="offline">${ewIcon('file',21)} Hors connexion ${ewIcon('chevron',19)}</button>${canManageAccounts()?`<button id="manageDisplayName">${ewIcon('pen',21)} Modifier mon nom ${ewIcon('chevron',19)}</button><button data-go="accounts">${ewIcon('users',21)} Utilisateurs ${ewIcon('chevron',19)}</button><button id="manageChat">${ewIcon('message',21)} Réglages des messages ${ewIcon('chevron',19)}</button><button id="manageClientViewer">${ewIcon('file',21)} Visionneuse client ${ewIcon('chevron',19)}</button>`:''}${isManager()?`<button id="manageSymbols">${ewIcon('file',21)} Bibliothèque de symboles ${ewIcon('chevron',19)}</button><button data-go="trash">${ewIcon('folder',21)} Corbeille ${ewIcon('chevron',19)}</button>`:''}<button data-go="notifications">${ewIcon('bell',21)} Notifications ${ewIcon('chevron',19)}</button>${canOpenBackup()?`<button data-go="backup">${ewIcon('database',21)} Sauvegardes ${ewIcon('chevron',19)}</button>`:''}<button id="logoutApp">${ewIcon('logout',21)} Se déconnecter ${ewIcon('chevron',19)}</button></div>`;window.EW_PUSH?.render($('#pushSettings')).catch(error);
  if(roleContext){$('#logoutApp')?.remove();$('#accountPersonalDevice')?.closest('section')?.remove();$('#pushSettings')?.remove()}
+ $('#manageDisplayName')?.addEventListener('click',openAdminDisplayName);
  if($('#manageChat'))$('#manageChat').onclick=()=>openChatSettings().catch(error);
  $('#manageClientViewer')?.addEventListener('click',()=>openClientCorrectionSettings().catch(error));
  if($('#manageSymbols'))$('#manageSymbols').onclick=()=>manageSymbolLibrary().catch(error);
