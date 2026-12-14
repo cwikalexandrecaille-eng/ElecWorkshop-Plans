@@ -2671,6 +2671,31 @@ function updateOfflineScreen(){
  const view=$('#view')||(offlineStartView?.isConnected?offlineStartView:null);
  if(view?.querySelector('[data-offline-list]'))window.EW_OFFLINE.render(view).catch(error);
 }
+async function startWorkspace(){
+ const token=new URL(location.href).searchParams.get('qr');
+ const openSignedOut=()=>token&&!professionalEntry?publicPage(token):showLogin();
+ // Mobile connectivity and the auth endpoint can each be briefly unavailable on startup.
+ const pause=()=>new Promise(resolve=>setTimeout(resolve,500));
+ if(!navigator.onLine)await pause();
+ let expectedUser,networkError;
+ for(let attempt=0;attempt<2&&navigator.onLine;attempt++){
+  try{
+   const result=await authRequest(sb.auth.getSession());
+   if(result.error)throw result.error;
+   expectedUser=result.data.session?.user?.id;
+   if(expectedUser)await signedIn();
+   else await openSignedOut();
+   return;
+  }catch(err){
+   if(!connectionError(err))throw err;
+   networkError=err;
+   if(attempt===0&&navigator.onLine)await pause();
+  }
+ }
+ if(await offlineStart(expectedUser))return;
+ if(networkError&&navigator.onLine)throw networkError;
+ await openSignedOut();
+}
 async function init(){if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
  if(clientPage){await publicPage(urlParams.get('qr'),sb);return}
  window.EW_OFFLINE.init({
@@ -2693,20 +2718,9 @@ async function init(){if(!sb){main('<section class="card"><h1>Configuration requ
  });
  window.addEventListener('ew-offline-change',updateOfflineScreen);
  if(!roleContext)window.EW_PUSH?.init({client:sb,getUser:()=>currentUser,isPersonal:()=>personalDevice});
- const token=new URL(location.href).searchParams.get('qr');
- if(!navigator.onLine){
-  if(!await offlineStart()){if(token&&!professionalEntry)await publicPage(token);else showLogin()}
- }else{
-  let expectedUser;
-  try{
-   const s=await authRequest(sb.auth.getSession());
-   if(s.error)throw s.error;
-   expectedUser=s.data.session?.user?.id;
-   if(s.data.session)await signedIn();else if(token&&!professionalEntry)await publicPage(token);else showLogin();
-  }catch(err){
-   if(!connectionError(err)||!await offlineStart(expectedUser))throw err;
-  }
- }
+ const startedOffline=!navigator.onLine;
+ await startWorkspace();
+ if(startedOffline)recoverOnline();
  const resumeWorkspace=()=>{checkInactivity();recoverOnline()};
  setInterval(resumeWorkspace,15000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeWorkspace()});
