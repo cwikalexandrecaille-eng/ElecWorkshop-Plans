@@ -23,26 +23,62 @@ const uuid=()=>crypto.randomUUID(), short=v=>String(v||'').slice(0,8), fmt=v=>v?
 function alertBox(msg,bad=false){const e=document.createElement('div');e.className=bad?'error':'success';e.textContent=msg;app.prepend(e);setTimeout(()=>e.remove(),8500)}
 function error(e){console.error(e);alertBox(e?.message||String(e),true)}
 const drawingPageSizes={annotations:25,correction_requests:3};
-async function q(table,signal){
- const pageSize=!roleContext&&drawingPageSizes[table];
- if(pageSize)return loadDrawingRows(table,pageSize);
+const rowVersion=Symbol('serverVersion');
+let drawingOwner=null;
+async function q(table,signal,scope){
+ if(!roleContext&&drawingPageSizes[table])return drawingRows(table,scope);
  const query=sb.from(table).select('*');
  const r=await (signal?query.abortSignal(signal):query);
  if(r.error)throw r.error;
  return r.data||[];
 }
-async function loadDrawingRows(table,pageSize){
+async function batches(table,size,ids){
  const rows=[];
  let lastId;
  for(;;){
-  let query=sb.from(table).select('*').order('id').limit(pageSize).abortSignal(AbortSignal.timeout(12000));
+  let query=sb.from(table).select('*').order('id').limit(size).abortSignal(AbortSignal.timeout(12000));
+  if(ids)query=query.in('id',ids);
   if(lastId)query=query.gt('id',lastId);
   const {data:batch,error:failure}=await query;
   if(failure)throw failure;
   rows.push(...batch);
-  if(batch.length<pageSize)return rows;
+  if(ids||batch.length<size)return rows;
   lastId=batch.at(-1).id;
  }
+}
+// Reuse only rows still visible under RLS, for the same account and tuple version.
+// Missing or changed rows are fetched in bounded batches. Never persist this cache.
+async function drawingRows(table,scope){
+ const owner=currentUser?.id,notes=table==='annotations',size=drawingPageSizes[table];
+ const cached=new Map(drawingOwner===owner?data[table].map(row=>[row.id,row]):[]);
+ const index=await batches(notes?'ew_note_index':'ew_request_index',500);
+ const result=new Map(),missing=[];
+ for(const meta of index){
+  const old=cached.get(meta.id);
+  if(old&&old[rowVersion]&&old[rowVersion]===meta.row_version){result.set(meta.id,old);continue}
+  // Completed requests determine which drawings the offline viewer must hide.
+  if(!scope||scope.has(meta.document_id)||(!notes&&meta.status==='done'))missing.push(meta);
+  else if(!notes){const {row_version,...header}=meta;result.set(meta.id,header)}
+ }
+ for(let i=0;i<missing.length;i+=size){
+  if(currentUser?.id!==owner)throw Error('Compte modifié.');
+  const chunk=missing.slice(i,i+size);
+  const rows=await batches(table,size,chunk.map(r=>r.id));
+  for(const row of rows){
+   const copy=Object.defineProperty({...row},rowVersion,{value:chunk.find(r=>r.id===row.id)?.row_version});
+   result.set(row.id,copy);
+  }
+ }
+ if(currentUser?.id!==owner)throw Error('Compte modifié.');
+ return index.map(r=>result.get(r.id)).filter(Boolean);
+}
+async function loadPlanRequests(documentId){
+ data.correction_requests=await q('correction_requests',null,new Set([documentId]));
+}
+async function completeDrawings(){
+ const [annotations,correction_requests]=await Promise.all([q('annotations'),q('correction_requests')]);
+ const ids=new Set(data.documents.map(d=>d.id));
+ return {annotations:annotations.filter(n=>ids.has(n.document_id)),correction_requests};
 }
 async function add(table,value){const r=await sb.from(table).insert(value).select().single();if(r.error)throw r.error;return r.data}
 async function update(table,value,id){const r=await sb.from(table).update(value).eq('id',id).select().single();if(r.error)throw r.error;return r.data}
@@ -73,6 +109,7 @@ async function storeDeviceMode(value){
 }
 async function signOutDevice(){
  if(roleContext)return {error:null};
+ drawingOwner=null;
  profileDialog?.close();
  window.EW_OFFLINE?.logout();
  await window.EW_PUSH?.disable().catch(err=>console.error(err));
@@ -393,7 +430,13 @@ async function signedIn(canContinue=()=>true){
  const documentId=new URL(location.href).searchParams.get('document');
  if(documentId){if(documentById(documentId))openDocument(documentId);else alertBox('Schéma indisponible.',true)}
 }
-async function loadAll(signal){let tables=['clients','end_clients','affairs','cabinets','documents','profiles','notifications','reports','annotations','correction_requests'];const results=await Promise.all(tables.map(async t=>[t,await q(t,signal)]));for(const [t,rows]of results)data[t]=rows;
+async function loadAll(signal){
+ const owner=currentUser?.id,full=roleContext||tab==='annotations';
+ const tables=['clients','end_clients','affairs','cabinets','documents','profiles','notifications','reports','annotations','correction_requests'];
+ const results=await Promise.all(tables.map(async t=>[t,!full&&t==='annotations'?[]:await q(t,signal,full?undefined:new Set())]));
+ if(currentUser?.id!==owner)throw Error('Compte modifié.');
+ for(const [t,rows]of results)data[t]=rows;
+ drawingOwner=owner;
  recycleBin=[
    ...data.profiles.filter(p=>p.trashed_at&&!p.purged_at).map(p=>({kind:'account',id:p.id,name:p.full_name,date:p.trashed_at})),
    ...data.affairs.filter(a=>a.trashed_at).map(a=>({kind:'affair',id:a.id,name:a.name,date:a.trashed_at})),
@@ -794,7 +837,7 @@ function render(){if(!currentUser)return showLogin();sessionBar.innerHTML='';
  $('#ew-search-open').onclick=openSearch;$('#ew-scan').onclick=openScanner;
  $('#ew-notifs').onclick=async()=>{tab='notifications';render();await refreshNotificationList()};$('#ew-account').onclick=()=>{tab='account';render()};
  drawPlanStorageWarning();
- const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:()=>{renderAnnotations();refreshNotificationList()},messages:renderDirectMessages,account:renderAccount,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
+ const pages={home:hasMySites()?renderMySites:renderHome,folders:renderFolders,documents:renderDocuments,annotations:()=>{$('#view').textContent='Chargement des annotations…';refreshNotificationList(true)},messages:renderDirectMessages,account:renderAccount,notifications:renderNotifications,backup:renderBackup,accounts:renderAccounts,trash:renderRecycleBin,offline:()=>window.EW_OFFLINE.render($('#view')).catch(error)};
  (pages[tab]||renderHome)();}
 const roleWritableTables=new Set(['clients','end_clients','affairs','cabinets','documents','annotations','correction_requests','reports','notifications','direct_messages','affair_messages','affair_followers','my_active_affairs']);
 function profileViewRows(person,workspace,people){
@@ -823,7 +866,7 @@ function profileViewRows(person,workspace,people){
   affair_messages:workspace.affair_messages.filter(n=>affairIds.has(n.affair_id)&&[n.participant_id,n.referent_id].includes(person.id))
  };
 }
-function openProfileSwitcher(){
+async function openProfileSwitcher(){
  if(!canManageAccounts()||profileDialog?.open)return;
  if(!navigator.onLine){alertBox('Reconnecte-toi pour consulter les vrais schémas.',true);return}
  const adminId=currentUser.id,dialog=document.createElement('dialog');
@@ -839,7 +882,10 @@ function openProfileSwitcher(){
  <iframe title="Vue du profil sélectionné"></iframe>`;
  const frame=dialog.querySelector('iframe'),role=dialog.querySelector('#ew-real-role');
  const affair=dialog.querySelector('#ew-view-affair');
- const workspace=structuredClone(data),files=new Map();
+ let annotations;
+ try{annotations=await q('annotations')}catch(err){error(err);return}
+ if(currentUser?.id!==adminId||profileDialog?.open||!canManageAccounts())return;
+ const workspace=structuredClone({...data,annotations}),files=new Map();
  const realDocuments=new Map(data.documents.map(d=>[d.id,d]));
  const symbols=q('electrical_symbols').catch(()=>[]);
  const chatSettings=chatRpc('settings').catch(()=>chatDefaultRoles);
@@ -1592,8 +1638,8 @@ function annotationStatusLabel(n){
 }
 async function openAnnotationDetails(id,afterSaved){
  try{
-  data.correction_requests=await q('correction_requests');
   const note=typeof id==='object'?id:data.annotations.find(n=>n.id===id);if(!note)return;
+  await loadPlanRequests(note.document_id);
   const request=annotationRequest(note);
   if(request){openCorrectionRequest(request.id,false,afterSaved);return}
   const d=documentById(note.document_id),report=historicalReport(note);
@@ -1638,7 +1684,7 @@ function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogu
  <section class="card" aria-label="Armoires de cette affaire"><h2>Armoires de cette affaire (${siblings.length})</h2><div class="toolbar">${siblings.map(item=>`<button type="button" class="secondary" data-affair-cabinet="${esc(item.id)}" ${item.id===c.id?'disabled aria-current="true"':''}>${esc(item.name)}</button>`).join('')}</div>${a&&isCreator()?'<div class="toolbar"><button type="button" id="addAffairCabinet">+ Ajouter une armoire à cette affaire</button></div>':''}</section>
  ${a?affairActions(a):''}<section class="ew-qr-group"><div class="ew-qr-box"><h2>QR code armoire</h2><div class="ew-qr-box-inner"><div class="qrwrap" id="qr"></div><p>Identifie l'armoire et donne accès à la documentation publiée.</p></div><a id="publicLink" class="ew-subtle-link" target="_blank" rel="noopener">Voir la page client ${ewIcon('arrow',16)}</a></div><div class="ew-label-box"><button type="button" id="openLabel">${ewIcon('qr',27)}<strong>Étiquette QR</strong><span>Aperçu et export</span></button></div></section>
  <section class="ew-section ew-doc-section"><div class="ew-section-header"><h2>${ewIcon('file',22)} Documents</h2>${hasPermission('upload')?'<button id="upload">+ Ajouter un document</button>':''}</div><div class="ew-doc-list" id="cDocs"></div></section>
- <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>${data.annotations.filter(n=>isActiveAnnotation(n)&&docs.some(d=>d.id===n.document_id)).length}</small>${ewIcon('chevron',18)}</button></section>`;
+ <section class="ew-more"><button id="seeAnnotations">${ewIcon('pen',21)}<span>Annotations</span><small>…</small>${ewIcon('chevron',18)}</button></section>`;
  makeQr($('#qr'),publicUrl(c),154);$('#publicLink').href=qrAccessUrl(c.public_token,'client');
  $('#back').onclick=renderFolders;$('#openLabel').onclick=()=>openLabelEditor(c);
  if($('#addAffairCabinet'))$('#addAffairCabinet').onclick=()=>openAddCabinet(a);
@@ -1669,6 +1715,12 @@ function renderCabinet(){if(isSiteView()||cabinetById(selectedCabinet)?.catalogu
   $('#trashCabinet',m).onclick=()=>changeTrash('cabinet',c.id,c.name,true,()=>m.remove());
   $('#trashAffair',m).onclick=()=>changeTrash('affair',a.id,a.name,true,()=>m.remove());
  };
+ const counter=$('#seeAnnotations small'),scope=new Set(docs.map(d=>d.id));
+ Promise.all([q('annotations',null,scope),q('correction_requests',null,scope)]).then(([notes,requests])=>{
+  if(!counter.isConnected)return;
+  data.annotations=notes;data.correction_requests=requests;
+  counter.textContent=notes.filter(n=>scope.has(n.document_id)&&isActiveAnnotation(n)).length;
+ }).catch(err=>{console.error(err);if(counter.isConnected)counter.textContent='—'});
  $('#seeAnnotations').onclick=()=>{tab='annotations';render()};
  bindAffairActions(container);
  $('#cDocs').innerHTML=docs.map(d=>`<div class="ew-document"><span class="ew-pdf-logo">${ewIcon('file',31)}<small>PDF</small></span><div class="ew-doc-content"><strong>${esc(d.filename)}</strong><div class="ew-doc-sub">Rév. ${esc(String(d.revision||'').toUpperCase())} · ${fmt(d.created_at)}</div><span class="ew-status ${d.status==='published'?'is-live':''}">${nameOfStatus(d.status)}</span>${offlineIndicator(d)}<div class="ew-doc-buttons"><button class="secondary" data-openpdf="${d.id}">Consulter</button>${publishButton(d)}${isManager()?`<button class="secondary" data-trash="${d.id}">Supprimer</button>`:''}</div></div></div>`).join('')||'<p class="ew-empty">Aucun PDF pour le moment. Le QR code fonctionne déjà.</p>';
@@ -1909,7 +1961,7 @@ async function openClientCorrectionPublication(d){
       if(!box.isConnected)return;
       await window.EW_PDF_EDITOR.open({document:d,user:currentUser,docUrl,readOnly:true,annotationRows:graphics});
      }else{
-      data.correction_requests=await q('correction_requests');
+      await loadPlanRequests(d.id);
       openCorrectionRequest(choice.value);
      }
     }
@@ -2092,7 +2144,7 @@ async function openDocument(id){
  }catch(e){error(e)}}
 async function drawNotes(d,m,filter='open'){
  try{
-  const r=await sb.from('annotations').select('*').eq('document_id',d.id).order('created_at',{ascending:false});if(r.error)throw r.error;
+  const [r]=await Promise.all([sb.from('annotations').select('*').eq('document_id',d.id).order('created_at',{ascending:false}),loadPlanRequests(d.id)]);if(r.error)throw r.error;
   const notes=r.data||[],area=$('#notesArea',m);if(!area||!m.isConnected)return;
   data.annotations=[...data.annotations.filter(n=>n.document_id!==d.id),...notes];
   const draw=()=>{
@@ -2263,8 +2315,12 @@ function renderRecycleBin(){
 }
 const correctionStatuses={unseen:'Pas encore vu',progress:'En cours',done:'Réalisé'};
 function correctionAuthor(request){return request?.author_name||data.profiles.find(p=>p.id===request?.author_id)?.full_name||''}
-function openCorrectionRequest(id,showScheme=false,afterSaved,bindPageTools){
- const request=data.correction_requests.find(r=>r.id===id);
+async function openCorrectionRequest(id,showScheme=false,afterSaved,bindPageTools){
+ let request=data.correction_requests.find(r=>r.id===id);
+ if(request&&!Array.isArray(request.pages)){
+  try{await loadPlanRequests(request.document_id)}catch(err){error(err);return}
+  request=data.correction_requests.find(r=>r.id===id);
+ }
  const d=data.documents.find(doc=>doc.id===request?.document_id);
  if(!request||!d){alertBox('Cette demande de correction est indisponible.',true);return}
  openAnnotationSummary(d,request.pages,{request,showScheme,afterSaved,bindPageTools});
@@ -2320,12 +2376,13 @@ function notificationRequest(n){
 }
 function notificationTreated(n){return n.kind==='correction_schema'&&notificationRequest(n)?.status==='done'}
 function notificationRows(rows,filter){return rows.filter(n=>filter==='all'||(filter==='done'?notificationTreated(n):!notificationTreated(n)))}
-async function refreshNotificationList(){
+async function refreshNotificationList(initial=false){
  const userId=currentUser?.id;
  if(!userId||document.hidden)return;
  try{
-  const [notes,requests,annotations]=await Promise.all([q('notifications'),q('correction_requests'),tab==='annotations'?q('annotations'):null]);
-  if(currentUser?.id!==userId)return;
+  const showing=tab==='annotations';
+  const [notes,requests,annotations]=await Promise.all([q('notifications'),q('correction_requests',null,showing?undefined:new Set()),showing?q('annotations'):null]);
+  if(currentUser?.id!==userId||showing!==(tab==='annotations'))return;
   data.notifications=notes;data.correction_requests=requests;
   if(annotations)data.annotations=annotations;
   const bell=$('#ew-notifs'),dot=$('.ew-notif-dot',bell||document);
@@ -2333,7 +2390,13 @@ async function refreshNotificationList(){
   if(bell&&!dot&&notes.some(n=>!n.is_read&&!notificationTreated(n))){const badge=document.createElement('span');badge.className='ew-notif-dot';bell.append(badge)}
   if(tab==='notifications'&&$('#view'))renderNotifications();
   if(tab==='annotations'&&$('#view'))renderAnnotations($('#view [data-note-filter][aria-pressed="true"]')?.dataset.noteFilter||'open');
- }catch(err){console.error(err)}
+ }catch(err){
+  console.error(err);
+  if(initial===true&&tab==='annotations'&&$('#view')){
+   $('#view').innerHTML='<button id="retryNotes">Réessayer de charger les annotations</button>';
+   $('#retryNotes').onclick=()=>refreshNotificationList(true);
+  }
+ }
 }
 function renderNotifications(filter=notificationFilter){
  notificationFilter=filter;
@@ -2369,14 +2432,14 @@ function renderNotifications(filter=notificationFilter){
  $$('[data-notice]',v).forEach(b=>b.onclick=async()=>{
   b.disabled=true;
   try{
-   data.correction_requests=await q('correction_requests');
+   data.correction_requests=await q('correction_requests',null,new Set());
    openCorrectionRequest(b.dataset.noticeRequest,b.dataset.showScheme==='yes');
    if(notes.some(n=>n.id===b.dataset.notice&&!n.is_read))await update('notifications',{is_read:true},b.dataset.notice);
    await refreshNotificationList();
   }catch(err){error(err)}finally{b.disabled=false}
  })
 }
-function renderBackup(){const v=$('#view');v.innerHTML=`<section class="card"><h2>Sauvegarde de vos données</h2><p>Export JSON de vos projets, armoires, documents (métadonnées), annotations et signalements. Les fichiers PDF doivent être sauvegardés séparément.</p><button id="backupExport">Exporter les données JSON</button><p class="warning">L'import doit être contrôlé : une restauration automatique de données partagées peut écraser les informations d'autres utilisateurs. La V1 fournit un import de vérification sans écriture en base.</p><label>Vérifier une sauvegarde JSON</label><input type="file" id="backupImport" accept="application/json,.json"><pre id="backupInfo" class="muted"></pre></section>`;$('#backupExport').onclick=()=>downloads('elecworkshop-sauvegarde-'+new Date().toISOString().slice(0,10)+'.json',new Blob([JSON.stringify({version:1,exported_at:new Date().toISOString(),data},null,2)],{type:'application/json'}));$('#backupImport').onchange=async e=>{try{const f=e.target.files[0],x=JSON.parse(await f.text());if(x.version!==1||!x.data?.cabinets)throw Error('Fichier incompatible');$('#backupInfo').textContent=`Sauvegarde valide : ${x.data.affairs?.length||0} affaires, ${x.data.cabinets?.length||0} armoires. Restauration non appliquée.`}catch(e){error(e)}}}
+function renderBackup(){const v=$('#view');v.innerHTML=`<section class="card"><h2>Sauvegarde de vos données</h2><p>Export JSON de vos projets, armoires, documents (métadonnées), annotations et signalements. Les fichiers PDF doivent être sauvegardés séparément.</p><button id="backupExport">Exporter les données JSON</button><p class="warning">L'import doit être contrôlé : une restauration automatique de données partagées peut écraser les informations d'autres utilisateurs. La V1 fournit un import de vérification sans écriture en base.</p><label>Vérifier une sauvegarde JSON</label><input type="file" id="backupImport" accept="application/json,.json"><pre id="backupInfo" class="muted"></pre></section>`;$('#backupExport').onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{const drawings=await completeDrawings();downloads('elecworkshop-sauvegarde-'+new Date().toISOString().slice(0,10)+'.json',new Blob([JSON.stringify({version:1,exported_at:new Date().toISOString(),data:{...data,...drawings}},null,2)],{type:'application/json'}))}catch(err){error(err)}finally{button.disabled=false}};$('#backupImport').onchange=async e=>{try{const f=e.target.files[0],x=JSON.parse(await f.text());if(x.version!==1||!x.data?.cabinets)throw Error('Fichier incompatible');$('#backupInfo').textContent=`Sauvegarde valide : ${x.data.affairs?.length||0} affaires, ${x.data.cabinets?.length||0} armoires. Restauration non appliquée.`}catch(e){error(e)}}}
 function qrMatrix(c){
  if(!window.QRCode)throw Error('Génération QR indisponible.');
  const generator=new window.QRCode(document.createElement('div'),{width:128,height:128,correctLevel:window.QRCode.CorrectLevel.M});
