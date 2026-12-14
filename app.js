@@ -22,7 +22,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'
 const uuid=()=>crypto.randomUUID(), short=v=>String(v||'').slice(0,8), fmt=v=>v?new Date(v).toLocaleString('fr-FR'):'—';
 function alertBox(msg,bad=false){const e=document.createElement('div');e.className=bad?'error':'success';e.textContent=msg;app.prepend(e);setTimeout(()=>e.remove(),8500)}
 function error(e){console.error(e);alertBox(e?.message||String(e),true)}
-async function q(table){const r=await sb.from(table).select('*');if(r.error)throw r.error;return r.data||[]}
+async function q(table,signal){const query=sb.from(table).select('*');const r=await (signal?query.abortSignal(signal):query);if(r.error)throw r.error;return r.data||[]}
 async function add(table,value){const r=await sb.from(table).insert(value).select().single();if(r.error)throw r.error;return r.data}
 async function update(table,value,id){const r=await sb.from(table).update(value).eq('id',id).select().single();if(r.error)throw r.error;return r.data}
 const accountRoles={referent:'Référent',cableur:'Atelier',terrain:'Chantier'};
@@ -143,7 +143,7 @@ async function loadMySites(){
  if(activeSitesOwner!==owner){activeSitesOwner=owner;activeSites=new Map();activeSitesUnavailable=false}
  try{
   await Promise.all([...pendingSiteAdds].filter(([key])=>key.startsWith(owner+':')).map(([,write])=>write));
-  const result=await sb.from('my_active_affairs').select('affair_id,added_at').eq('user_id',owner);
+  const result=await sb.from('my_active_affairs').select('affair_id,added_at').eq('user_id',owner).abortSignal(AbortSignal.timeout(8000));
   if(result.error)throw result.error;
   if(currentUser?.id===owner){
    activeSites=new Map((result.data||[]).map(row=>[row.affair_id,row.added_at]));
@@ -324,30 +324,38 @@ function showPasswordSetup(){
   finally{button.disabled=back.disabled=false}
  };
 }
-function connectionError(err){return /fetch|network|timeout|délai/i.test(err?.message||'')||err?.name==='AuthRetryableFetchError'}
+function connectionError(err){return /fetch|network|timeout|timed out|délai/i.test(err?.message||'')||err?.name==='AuthRetryableFetchError'}
 async function authRequest(request){
  let timer;
  try{return await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Délai de connexion dépassé.')),8000)})])}
  finally{clearTimeout(timer)}
 }
-async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&&connectionError(s.error))throw s.error;if(s.error||!s.data.user){if(!roleContext)window.EW_OFFLINE?.logout();showLogin();return}
+async function signedIn(canContinue=()=>true){
+ const s=await authRequest(sb.auth.getUser());
+ if(!canContinue())return;
+ if(s.error&&connectionError(s.error))throw s.error;
+ if(s.error||!s.data.user){if(!roleContext)window.EW_OFFLINE?.logout();currentUser=null;profile=null;showLogin();return}
  const passwordSetup=s.data.user.app_metadata?.ew_password_setup;
  if(passwordSetup&&passwordSetup!=='complete'){showPasswordSetup();return}
- currentUser=s.data.user;
- const r=await sb.from('profiles').select('*').eq('id',currentUser.id).single();
+ const r=await authRequest(sb.from('profiles').select('*').eq('id',s.data.user.id).single());
+ if(!canContinue())return;
+ if(r.error&&connectionError(r.error))throw r.error;
  if(r.error||!r.data?.active){
   await signOutDevice();currentUser=null;profile=null;showLogin();
   alertBox('Compte sans profil actif : contactez l’administrateur.',true);return;
  }
- profile=r.data;
+ currentUser=s.data.user;profile=r.data;
  lastTouch=savedActivity();
  if(!personalDevice&&(!lastTouch||Date.now()-lastTouch>=idleLimit)){lastTouch=0;await checkInactivity();return}
  if(personalDevice)recordActivity();
  if(!activityWasSet){['click','keydown','touchstart','pointermove','scroll'].forEach(ev=>window.addEventListener(ev,handleActivity,{passive:true}));activityWasSet=true}
- await loadAll();
+ await loadAll(AbortSignal.timeout(12000));
+ if(!canContinue())return;
  await loadMySites();
+ if(!canContinue())return;
  checkPlanStorage();
  try{await window.EW_OFFLINE?.remember({...profile,offline_cabinet_ids:data.cabinets.map(c=>c.id)})}catch(err){console.error('Stockage hors connexion indisponible',err)}
+ if(!canContinue())return;
  window.EW_OFFLINE?.syncAll().catch(err=>console.error(err));
  window.EW_PUSH?.sync().catch(err=>console.error(err));
  const params=new URL(location.href).searchParams,token=params.get('qr'),affairId=params.get('chantier');
@@ -364,7 +372,7 @@ async function signedIn(){let s=await authRequest(sb.auth.getUser());if(s.error&
  const documentId=new URL(location.href).searchParams.get('document');
  if(documentId){if(documentById(documentId))openDocument(documentId);else alertBox('Schéma indisponible.',true)}
 }
-async function loadAll(){let tables=['clients','end_clients','affairs','cabinets','documents','profiles','notifications','reports','annotations','correction_requests'];const results=await Promise.all(tables.map(async t=>[t,await q(t)]));for(const [t,rows]of results)data[t]=rows;
+async function loadAll(signal){let tables=['clients','end_clients','affairs','cabinets','documents','profiles','notifications','reports','annotations','correction_requests'];const results=await Promise.all(tables.map(async t=>[t,await q(t,signal)]));for(const [t,rows]of results)data[t]=rows;
  recycleBin=[
    ...data.profiles.filter(p=>p.trashed_at&&!p.purged_at).map(p=>({kind:'account',id:p.id,name:p.full_name,date:p.trashed_at})),
    ...data.affairs.filter(a=>a.trashed_at).map(a=>({kind:'affair',id:a.id,name:a.name,date:a.trashed_at})),
@@ -2636,17 +2644,32 @@ function showExportFile(file){
   if(event.target===m||event.target.closest('[data-close]'))setTimeout(()=>URL.revokeObjectURL(url),3000);
  });
 }
+let offlineStartView=null,recoveringOnline=false;
 async function offlineStart(expectedUser){
  if(roleContext)return false;
  const identity=await window.EW_OFFLINE.resume();
  if(!identity||(expectedUser&&identity.id!==expectedUser))return false;
  currentUser={id:identity.id};profile=identity.profile;sessionBar.innerHTML='';
- await window.EW_OFFLINE.render(app);return true;
+ offlineStartView=document.createElement('section');app.replaceChildren(offlineStartView);
+ await window.EW_OFFLINE.render(offlineStartView);return true;
+}
+async function recoverOnline(manual=false){
+ const view=offlineStartView;
+ const stillOffline=()=>offlineStartView===view&&view?.isConnected;
+ const canRestore=()=>stillOffline()&&navigator.onLine&&!document.querySelector('.ew-editor-backdrop,.modal-bg');
+ if(!canRestore()||recoveringOnline||(!manual&&document.hidden))return;
+ recoveringOnline=true;
+ try{
+  if(manual)tab='account';
+  await signedIn(canRestore);
+ }catch(err){
+  if(stillOffline()&&(manual||!connectionError(err)))error(err);
+ }finally{recoveringOnline=false}
 }
 function updateOfflineScreen(){
  refreshOfflineIndicators();
- const view=$('#view')||app;
- if(view.querySelector('[data-offline-list]'))window.EW_OFFLINE.render(view).catch(error);
+ const view=$('#view')||(offlineStartView?.isConnected?offlineStartView:null);
+ if(view?.querySelector('[data-offline-list]'))window.EW_OFFLINE.render(view).catch(error);
 }
 async function init(){if(!sb){main('<section class="card"><h1>Configuration requise</h1><p>Renseignez <code>config.js</code> avec votre URL Supabase et la clé publishable (anon).</p><p>Voir le guide <b>DEPLOIEMENT_IPHONE.md</b>.</p></section>');return}
  if(clientPage){await publicPage(urlParams.get('qr'),sb);return}
@@ -2654,8 +2677,11 @@ async function init(){if(!sb){main('<section class="card"><h1>Configuration requ
   client:sb,canAccessDocument,canManageSymbols:()=>isManager(),manageSymbols:manageSymbolLibrary,getUser:()=>currentUser,personal:()=>personalDevice,docUrl,canAnnotate:()=>hasPermission('annotate'),
   report:error,isActiveAnnotation,
   openOnline:async id=>{await loadAll();await openDocument(id)},
-  back:async()=>{tab='account';if(roleContext)render();else await signedIn()},
-  signOut:async()=>{await signOutDevice();currentUser=null;profile=null;showLogin()}
+  back:async()=>{
+   if(offlineStartView?.isConnected){await recoverOnline(true);return}
+   tab='account';if(roleContext)render();else await signedIn();
+  },
+  signOut:async()=>{offlineStartView=null;await signOutDevice();currentUser=null;profile=null;showLogin()}
  });
  setInterval(pollChatNotices,5000);
  document.addEventListener('visibilitychange',pollChatNotices);
@@ -2681,12 +2707,14 @@ async function init(){if(!sb){main('<section class="card"><h1>Configuration requ
    if(!connectionError(err)||!await offlineStart(expectedUser))throw err;
   }
  }
- setInterval(checkInactivity,15000);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkInactivity()});
- window.addEventListener('pageshow',checkInactivity);
+ const resumeWorkspace=()=>{checkInactivity();recoverOnline()};
+ setInterval(resumeWorkspace,15000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeWorkspace()});
+ window.addEventListener('pageshow',resumeWorkspace);
  setInterval(refreshNotificationList,30000);document.addEventListener('visibilitychange',refreshNotificationList);
  window.addEventListener('online',()=>{
   updateOfflineScreen();
+  if(offlineStartView?.isConnected){recoverOnline();return}
   if(currentUser)alertBox('Connexion Internet retrouvée. Les corrections en attente seront vérifiées avant synchronisation.')
  })
 }
