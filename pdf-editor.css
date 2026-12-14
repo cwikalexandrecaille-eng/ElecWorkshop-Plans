@@ -186,3 +186,19 @@ body .ew-editor-compare button[aria-pressed="true"]{background:#424850!important
 .ew-pdf-find-layer span{position:absolute;background:#ffae2c50;outline:1px solid #ae5d13}
 .ew-editor-text-form label[hidden]{display:none}
 .ew-editor-text-form select{display:block;width:100%;min-height:44px;font-size:16px!important;margin:3px 0 0}
+
+.ew-select-pdf-text{min-height:38px;white-space:nowrap;margin:0;padding:5px 8px!important}
+.ew-pdf-selection-tools[hidden],.ew-pdf-selectable[hidden]{display:none}
+.ew-pdf-selection-tools{display:flex;flex:none;gap:6px;flex-wrap:wrap;padding:6px 10px;background:#fff}
+.ew-pdf-selection-tools button{min-height:44px;margin:0}
+.ew-editor-viewport.ew-selecting-pdf-text{touch-action:auto}
+.ew-pdf-selectable{position:absolute;inset:0;z-index:4;overflow:hidden;transform-origin:top left;cursor:text;user-select:text;-webkit-user-select:text}
+.ew-pdf-text-layer,.ew-added-text-layer{position:absolute;inset:0;text-size-adjust:none;-webkit-text-size-adjust:none;transform-origin:top left;line-height:1}
+.ew-added-text-layer{pointer-events:none}
+.ew-pdf-text-layer span,.ew-pdf-text-layer br,.ew-added-text-layer span{position:absolute;white-space:pre;color:transparent;transform-origin:0 0;user-select:text;-webkit-user-select:text}
+.ew-added-text-layer span{pointer-events:auto;font-weight:700;font-family:sans-serif;transform-origin:left top}
+.ew-pdf-selectable ::selection{background:#1c74c65e;color:transparent}
+.ew-pdf-text-layer .markedContent{top:0;height:0}
+.ew-pdf-text-layer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
+.ew-pdf-text-layer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
+.ew-pdf-text-layer[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
