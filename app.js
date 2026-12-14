@@ -22,7 +22,28 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'
 const uuid=()=>crypto.randomUUID(), short=v=>String(v||'').slice(0,8), fmt=v=>v?new Date(v).toLocaleString('fr-FR'):'—';
 function alertBox(msg,bad=false){const e=document.createElement('div');e.className=bad?'error':'success';e.textContent=msg;app.prepend(e);setTimeout(()=>e.remove(),8500)}
 function error(e){console.error(e);alertBox(e?.message||String(e),true)}
-async function q(table,signal){const query=sb.from(table).select('*');const r=await (signal?query.abortSignal(signal):query);if(r.error)throw r.error;return r.data||[]}
+const drawingPageSizes={annotations:25,correction_requests:3};
+async function q(table,signal){
+ const pageSize=!roleContext&&drawingPageSizes[table];
+ if(pageSize)return loadDrawingRows(table,pageSize);
+ const query=sb.from(table).select('*');
+ const r=await (signal?query.abortSignal(signal):query);
+ if(r.error)throw r.error;
+ return r.data||[];
+}
+async function loadDrawingRows(table,pageSize){
+ const rows=[];
+ let lastId;
+ for(;;){
+  let query=sb.from(table).select('*').order('id').limit(pageSize).abortSignal(AbortSignal.timeout(12000));
+  if(lastId)query=query.gt('id',lastId);
+  const {data:batch,error:failure}=await query;
+  if(failure)throw failure;
+  rows.push(...batch);
+  if(batch.length<pageSize)return rows;
+  lastId=batch.at(-1).id;
+ }
+}
 async function add(table,value){const r=await sb.from(table).insert(value).select().single();if(r.error)throw r.error;return r.data}
 async function update(table,value,id){const r=await sb.from(table).update(value).eq('id',id).select().single();if(r.error)throw r.error;return r.data}
 const accountRoles={referent:'Référent',cableur:'Atelier',terrain:'Chantier'};
@@ -324,7 +345,7 @@ function showPasswordSetup(){
   finally{button.disabled=back.disabled=false}
  };
 }
-function connectionError(err){return /fetch|network|timeout|timed out|délai/i.test(err?.message||'')||err?.name==='AuthRetryableFetchError'}
+function connectionError(err){return err?.code==='57014'||/fetch|network|timeout|timed out|délai/i.test(err?.message||'')||err?.name==='AuthRetryableFetchError'}
 async function authRequest(request){
  let timer;
  try{return await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Délai de connexion dépassé.')),8000)})])}
