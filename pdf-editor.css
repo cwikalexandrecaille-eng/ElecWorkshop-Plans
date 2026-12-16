@@ -11,6 +11,7 @@ body input,body select,body textarea{border-color:#d1d6dc!important;background:w
 body .muted,body .small{color:#737981}
 body .pill{background:#eff1f3!important;color:#505760!important}
 body.ew-editing{overflow:hidden!important}
+html:has(body.ew-editing),body.ew-editing,.ew-editor-backdrop{overscroll-behavior-y:none}
 .ew-editor-backdrop{position:fixed;inset:0;z-index:99999;background:#f4f5f6;padding:0;overflow:hidden;font-family:inherit}
 .ew-editor-panel{display:flex;flex-direction:column;width:100%;height:100dvh;max-height:100dvh;background:#f7f8f9;color:#30343a;padding:0;margin:0;box-sizing:border-box;overflow:hidden}
 .ew-editor-head{position:relative;flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#fff;border-bottom:1px solid #e0e3e6;box-shadow:0 1px 3px #00000008;color:#30343a!important}
@@ -204,3 +205,11 @@ body .ew-editor-compare button[aria-pressed="true"]{background:#424850!important
 .ew-pdf-text-layer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
 .ew-pdf-text-layer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
 .ew-pdf-text-layer[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
+
+.ew-folio-heading{display:flex;align-items:center;gap:8px;flex:1 1 190px;min-width:150px}
+.ew-folio-heading .ew-editor-title{min-width:0;padding:0}
+.ew-folio-heading .ew-folio-return{flex:none;white-space:nowrap;min-height:44px;font-size:14px;padding:6px 10px!important}
+.ew-folio-heading .ew-folio-return:disabled{display:none}
+@media(max-width:580px){
+ .ew-folio-heading{flex:1 0 100%;padding-right:46px;min-height:38px;box-sizing:border-box}
+}

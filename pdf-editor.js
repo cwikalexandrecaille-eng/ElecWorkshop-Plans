@@ -355,7 +355,7 @@ async function open({sb,document:doc,user,docUrl,initialPage=1,initialVisibility
 if(!window.pdfjsLib){alert('Lecteur PDF indisponible.');return}
 window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',location.href).href;
 const backdrop=E('div',undefined,'ew-editor-backdrop'),panel=E('div',undefined,'ew-editor-panel'),top=E('header',undefined,'ew-editor-head'),heading=E('div',doc.filename+' · Rév. '+doc.revision,'ew-editor-title'),close=E('button','✕','secondary');
-const navigator=E('div',undefined,'ew-editor-pages'),prev=E('button','‹','secondary'),next=E('button','›','secondary'),pageLabel=E('button','Page 1','ew-editor-page-label'),backLink=E('button','↶','secondary');
+const navigator=E('div',undefined,'ew-editor-pages'),prev=E('button','‹','secondary'),next=E('button','›','secondary'),pageLabel=E('button','Page 1','ew-editor-page-label'),backLink=E('button','↩ Retour','ew-folio-return');
 pageLabel.type='button';pageLabel.setAttribute('aria-label','Choisir un folio');prev.setAttribute('aria-label','Folio précédent');next.setAttribute('aria-label','Folio suivant');backLink.setAttribute('aria-label','Retour au folio du renvoi');backLink.disabled=true;
 const findToggle=E('button',undefined,'ew-pdf-find-toggle'),findForm=E('form',undefined,'ew-pdf-find');
 const findInput=E('input'),findGo=E('button','Chercher'),findPrev=E('button','‹','secondary'),findNext=E('button','›','secondary'),findClose=E('button','×','secondary'),findStatus=E('p');
@@ -390,7 +390,7 @@ const shortenLeader=E('button','− Trait','secondary'),extendLeader=E('button',
 shortenLeader.type=extendLeader.type='button';
 shortenLeader.title='Raccourcir le trait de la bulle';extendLeader.title='Allonger le trait de la bulle';
 actions.append(copyBtn,editTextBtn,groupBtn,splitBtn,rotateBtn,shrinkBtn,growBtn,deleteBtn);actions.hidden=true;dock.append(actions);
-navigator.append(prev,pageLabel,next,backLink);controls.append(minus,zoomLabel,plus,fit);
+navigator.append(prev,pageLabel,next);controls.append(minus,zoomLabel,plus,fit);
 if(downloadOriginal){
  const download=E('button','↓','secondary');
  download.type='button';
@@ -422,7 +422,9 @@ for(const button of [copyPlainBtn,placePlainBtn]){
 }
 const selectable=E('div',undefined,'ew-pdf-selectable'),pdfText=E('div',undefined,'ew-pdf-text-layer'),addedText=E('div',undefined,'ew-added-text-layer');
 selectable.hidden=true;selectable.append(pdfText,addedText);viewport.append(selectable);
-top.append(heading,navigator,controls,findToggle,selectTextToggle,close);stage.append(pdfCanvas);viewport.append(stage,detailCanvas,ink,findLayer);detailCanvas.hidden=true;
+const titleRow=E('div',undefined,'ew-folio-heading');
+titleRow.append(backLink,heading);
+top.append(titleRow,navigator,controls,findToggle,selectTextToggle,close);stage.append(pdfCanvas);viewport.append(stage,detailCanvas,ink,findLayer);detailCanvas.hidden=true;
 panel.append(top,pagePicker,findForm,selectionTools);
 let pdf,activeExtra=null,showOriginal=false;
 const compare=E('div',undefined,'ew-editor-compare');compare.hidden=true;
@@ -1505,6 +1507,12 @@ backLink.onclick=()=>{const previous=historyStack.at(-1);if(previous)goToPage(pr
 function stagedText(){
  return !textForm.hidden&&textTarget&&textInput.value.trim()!==(textTarget.item?.text||'');
 }
+// Android may offer to reload the page while the user is pulling down the shade.
+if(!readOnly)window.addEventListener('beforeunload',event=>{
+ if(!backdrop.isConnected||!(dirty||saving||stagedText()||draft||drag))return;
+ event.preventDefault();
+ event.returnValue=true;
+},{signal:backdrop._resizeCtl.signal});
 let choosing=false;
 async function leaveChanges(continuation){
  if(saving||choosing)return;
