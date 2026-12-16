@@ -471,6 +471,7 @@ folioWhere.onchange=()=>{
 };
 folioForm.append(label('Position du nouveau folio',folioWhere),folioAfterLabel,folioAdd,folioAbort);
 panel.append(progress,viewport);if(!readOnly)panel.append(textForm,folioForm,photoTools,photoInput,library,dock);panel.append(info);dock.append(tools,options);backdrop.append(panel);document.body.append(backdrop);document.body.classList.add('ew-editing');
+let otherObjects=[];
 let loadingTask,page=1,activeCrop=null,mode='navigate',items=[],rows=[],own=null,draft=null,dirty=false,busy=false,baseW=1,baseH=1,zoom=1,tx=0,ty=0,pan=null,gesture=null,inkScale=1,pdfPage=null,qualityTimer=null,selectedId=null,drag=null,symbolCatalog=[...BUILTIN_SYMBOLS];
 const pointers=new Map();
 let groupingIds=null,photoRequest=0,pendingPhoto=null,clipboard=null;
@@ -782,7 +783,7 @@ items.push(...group);library.hidden=true;libForm.replaceChildren();selectMode('s
 
 selectMode('navigate');
 const activeRows=()=>rows.filter(isActiveAnnotation);
-const pageRows=()=>activeRows().filter(r=>r.page===page&&decode(r.content));
+const pageRows=()=>rows.filter(r=>r.page===page&&isActiveAnnotation(r)&&decode(r.content));
 const permittedExtras=()=>showOriginal?[]:extraFolios(activeRows(),pdf.numPages);
 function deletableFolio(){
  if(readOnly||!showFolioTools||!activeExtra||!user.id)return null;
@@ -790,9 +791,9 @@ function deletableFolio(){
 }
 const currentSequence=()=>folioSequence(pdf.numPages,permittedExtras());
 const drawingFor=row=>folioInk(decode(row.content)||[],activeExtra);
-function otherDrawings(){
- return pageRows().filter(r=>!own||r.author_id!==user.id||r.visibility!==visibility.value).flatMap(drawingFor);
-}
+// The editable objects live in items. Rebuild the read-only layer in load()
+// whenever the folio, visibility or saved rows change, never during a gesture.
+function otherDrawings(){return otherObjects}
 function drawSelection(ctx,o){
  const x=o.x*baseW,y=o.y*baseH;
  ctx.save();ctx.strokeStyle='#557992';ctx.setLineDash([5,4]);
@@ -833,7 +834,9 @@ function paint(){
  drawFindMatch();
 }
 function load(preserveHistory=false){
- const drawingRows=pageRows().filter(r=>r.author_id===user.id&&r.visibility===visibility.value);
+ const visible=pageRows(),editable=r=>r.author_id===user.id&&r.visibility===visibility.value;
+ const drawingRows=visible.filter(editable);
+ otherObjects=visible.filter(r=>!editable(r)).flatMap(drawingFor);
  own=drawingRows[0]||null;
  items=drawingRows.flatMap(r=>drawingFor(r).map((object,index)=>({...object,id:object.id||r.id+'-'+index})));
  if(!preserveHistory||JSON.stringify(items)!==currentState){undoStack.length=0;redoStack.length=0}
@@ -1054,7 +1057,7 @@ function positionDetail(){
  detailCanvas.style.left=dx+'px';detailCanvas.style.top=dy+'px';
  detailCanvas.style.width=detailCanvas.width/detailView.dpr*factor+'px';detailCanvas.style.height=detailCanvas.height/detailView.dpr*factor+'px';
 }
-function transform(){bound();cancelDetail();stage.style.transform=selectable.style.transform='translate('+tx+'px,'+ty+'px) scale('+zoom+')';positionDetail();zoomLabel.textContent=Math.round(zoom*100)+' %';paint()}
+function transform(){bound();cancelDetail();stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+zoom+')';if(!selectable.hidden)selectable.style.transform=stage.style.transform;positionDetail();zoomLabel.textContent=Math.round(zoom*100)+' %';paint()}
 function setZoom(z,clientX,clientY){if(busy)return;const rect=viewport.getBoundingClientRect(),x=(clientX??(rect.left+rect.width/2))-rect.left,y=(clientY??(rect.top+rect.height/2))-rect.top;const nz=clamp(z,MIN_ZOOM,6),factor=nz/zoom;tx=x-(x-tx)*factor;ty=y-(y-ty)*factor;zoom=nz;transform();schedulePdfQuality()}
 function schedulePdfQuality(delay=140){clearTimeout(qualityTimer);qualityTimer=setTimeout(()=>renderPdfAtZoom(),delay)}
 async function renderPdfAtZoom(){
@@ -1366,6 +1369,7 @@ function selectedFolioText(){
  return selection.toString().trim();
 }
 function updateFolioTextButtons(){
+ if(selectable.hidden)return;
  copyPlainBtn.disabled=placePlainBtn.disabled=!selectedFolioText();
 }
 function closeTextSelection(){
@@ -1376,7 +1380,7 @@ function closeTextSelection(){
  textLayerTask?.cancel();
  textLayerTask=null;
  pdfText.replaceChildren();addedText.replaceChildren();
- updateFolioTextButtons();
+ copyPlainBtn.disabled=placePlainBtn.disabled=true;
 }
 function appendSelectableAnnotations(){
  if(showOriginal)return;
@@ -1406,6 +1410,7 @@ selectTextToggle.onclick=async()=>{
  selectable.hidden=selectionTools.hidden=false;
  viewport.classList.add('ew-selecting-pdf-text');
  selectTextToggle.setAttribute('aria-pressed','true');
+ selectable.style.transform=stage.style.transform;
  selectable.style.width=baseW+'px';selectable.style.height=baseH+'px';
  appendSelectableAnnotations();
  setStatus('Sélectionne le texte sur le folio.');
