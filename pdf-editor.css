@@ -16,6 +16,8 @@ body.ew-editing{overflow:hidden!important}
 .ew-editor-head{position:relative;flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#fff;border-bottom:1px solid #e0e3e6;box-shadow:0 1px 3px #00000008;color:#30343a!important}
 .ew-editor-title{font-size:13px;font-weight:650;flex:1;min-width:135px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ew-editor-head>.secondary{background:#f1f2f4!important;color:#363b40!important;min-width:38px;padding:7px!important}
+/* Les appuis rapides sur la barre de navigation restent des appuis simples. */
+.ew-editor-head,.ew-editor-head button,.ew-editor-pages{touch-action:manipulation}
 .ew-editor-pages,.ew-zoom-controls{display:flex;align-items:center;gap:5px;white-space:nowrap}
 .ew-editor-pages button,.ew-zoom-controls button{min-width:32px;min-height:33px;padding:5px 8px!important;border-radius:8px!important}
 .ew-editor-page-label,.ew-zoom-controls span{font-size:12px;color:#626970;min-width:42px;text-align:center}
