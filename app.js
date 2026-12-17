@@ -2620,7 +2620,7 @@ function openLabelEditor(c){
  const m=modal(`<h2>Étiquette de l’armoire</h2>
   <canvas class="ew-label-preview" width="856" height="540" role="img" aria-label="Aperçu de l’étiquette QR"></canvas>
   <p class="ew-label-size">Format carte bancaire · 85,6 × 54 mm</p>
-  <form class="ew-label-form">
+  <form class="ew-label-form" data-close-ignore>
    <fieldset ${editable?'':'hidden'}>
     <label for="labelTitle">Titre <input id="labelTitle" name="title" maxlength="60" required></label>
     <label for="labelDetail">Sous-titre <input id="labelDetail" name="detail" maxlength="70"></label>
